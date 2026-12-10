@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const html=fs.readFileSync('index.html','utf8');
+const sw=fs.readFileSync('sw.js','utf8');
+const app=fs.readFileSync('app.js','utf8');
+assert.match(html,/<meta name="referrer" content="strict-origin-when-cross-origin"/);
+assert.doesNotMatch(html,/<meta name="referrer" content="(?:no-referrer|same-origin)"/);
+assert.match(app,/https:\/\/tile\.openstreetmap\.org\/\{z\}\/\{x\}\/\{y\}\.png/);
+assert.match(sw,/url\.origin!==self\.location\.origin/);
+for(const [,asset] of html.matchAll(/(?:src|href)="([a-z][\w-]*\.(?:js|css)\?v=\d+)"/g))assert.ok(sw.includes('./'+asset));
+console.log('PASS: referrer policy, OSM URL, browser tile caching and versioned assets');

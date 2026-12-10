@@ -178,3 +178,8 @@ En Supabase Authentication → URL Configuration, configurar Site URL como `http
 ### Acceso a la aplicación
 
 El antiguo PIN local se ha retirado. Los viajes compartidos mantienen la autenticación de Supabase y los permisos de acceso. Los viajes locales siguen disponibles en el dispositivo; al arrancar se elimina únicamente la antigua preferencia `tt-pin`.
+
+
+### Imágenes del mapa y política de OpenStreetMap
+
+Las teselas de `tile.openstreetmap.org` requieren un Referer HTTP válido. La aplicación usa `strict-origin-when-cross-origin`: las solicitudes externas HTTPS incluyen el origen de GitHub Pages, pero no la ruta ni los parámetros de invitación. No usar `no-referrer` ni `same-origin` como política global. El navegador gestiona la caché HTTP de teselas; el service worker no intercepta solicitudes externas. Consultar https://operations.osmfoundation.org/policies/tiles/ si el proveedor continúa bloqueando la carga. No intentar eludir bloqueos; revisar las condiciones del proveedor.

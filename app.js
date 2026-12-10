@@ -308,7 +308,7 @@ async function initMap(){
   state.map=L.map(mapEl,{zoomControl:true}).setView([40.4168,-3.7038],5);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'}).addTo(state.map);
   const pts=[];
-  state.trip.stops.forEach((s,i)=>{if(Number.isFinite(Number(s.lat))&&Number.isFinite(Number(s.lng))){const icon=L.divIcon({className:'',html:`<div class="map-pin${typeof routeAccountColor==='function'&&isShared()?' account-pin':''}" style="--author-color:${typeof routeAccountColor==='function'?routeAccountColor(s.createdBy):'var(--brand)'}"><span>${i+1}</span></div>`,iconSize:[34,34],iconAnchor:[17,31]});const m=L.marker([s.lat,s.lng],{icon}).addTo(state.map).bindPopup(`<strong>${esc(s.name)}</strong><br>${esc(s.type)}`);pts.push([s.lat,s.lng]);state.markers.push(m)}});
+  state.trip.stops.forEach((s,i)=>{if(Number.isFinite(Number(s.lat))&&Number.isFinite(Number(s.lng))){const icon=L.divIcon({className:'',html:`<div class="map-pin${typeof routeAccountColor==='function'&&isShared()?' account-pin':''}" style="--author-color:${typeof routeAccountColor==='function'?routeAccountColor(s.createdBy):'var(--brand)'}"><span>${i+1}</span></div>`,iconSize:[34,34],iconAnchor:[17,31]});const m=L.marker([s.lat,s.lng],{icon}).addTo(state.map).bindPopup(`<strong>${esc(s.name)}</strong><br>${esc(s.type)}`);pts.push([s.lat,s.lng]);m._ttStopId=s.id;state.markers.push(m)}});
   const cached=state.trip.routeCache?.signature===routeSignature(state.trip)?state.trip.routeCache:null;
   if(cached?.geometry?.length>1) drawRoadGeometry(cached.geometry);
   else if(pts.length>1)state.map.fitBounds(pts,{padding:[35,35]});

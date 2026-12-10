@@ -1,4 +1,4 @@
-const CACHE='triptrail-v32';
+const CACHE='triptrail-v33';
 const CORE=['./','./index.html','./styles.css','./app.js','./accounts.js','./route-suggestions.js','./trip-cars.js','./expense-bills.js','./routing-options.js','./packing-items.js','./itinerary-times.js','./proposal-routing.js','./route-layout.js','./supabase-config.js','./manifest.webmanifest','./icon.svg','./assets/logo/logo.png'];
 
 self.addEventListener('install',event=>{

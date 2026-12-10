@@ -1,5 +1,6 @@
 // Route workspace: preserve existing controls and map instances when changing layout.
-const routeWorkspaceState={expanded:false,stopsOpen:true,infoOpen:false};
+const routeWorkspaceState={expanded:null,stopsOpen:true,infoOpen:false,day:'all',tripKey:null};
+let routeWorkspaceRefresh=null;
 let routeWorkspaceSearch=null,routeWorkspaceObserver=null;
 function cancelWorkspaceSearch(){
   routeWorkspaceSearch?.abort();
@@ -19,11 +20,36 @@ function routeWorkspaceButton(label,action){
   button.dataset.workspaceAction=action;
   return button;
 }
+function workspaceDay(value){
+  return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T12:00:00Z'))&&new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value?value:'none';
+}
+function workspaceMatches(day,filter){return filter==='all'||workspaceDay(day)===filter}
+function workspaceDates(trip,suggestions=[],preview=null){
+  const dates=new Set([...trip.stops,...(preview?.stops||[]),...suggestions.map(s=>s.stop)].map(s=>workspaceDay(s.date)).filter(d=>d!=='none'));
+  const start=workspaceDay(trip.startDate),end=workspaceDay(trip.endDate);
+  if(start!=='none'&&end!=='none'&&start<=end){
+    let d=new Date(start+'T12:00:00Z');
+    for(let i=0;i<366&&d.toISOString().slice(0,10)<=end;i++,d.setUTCDate(d.getUTCDate()+1))dates.add(d.toISOString().slice(0,10));
+  }
+  return ['all',...Array.from(dates).sort(),'none'];
+}
+const workspaceCardBeforeFilter=stopCard;
+stopCard=function(stop){
+  return workspaceCardBeforeFilter(stop).replace(/<article class="item stop-item[^"]*"/,m=>m+' data-workspace-day="'+workspaceDay(stop.date)+'"').replace('<div class="stop-connector">','<div class="stop-connector" data-workspace-connector="'+workspaceDay(stop.date)+'">');
+};
+const workspaceSuggestionBeforeFilter=suggestionCard;
+suggestionCard=function(s){
+  const shown=displayedSuggestion(s);
+  return workspaceSuggestionBeforeFilter(s).replace('<article class="item suggestion-item"','<article class="item suggestion-item" data-workspace-day="'+(proposalHasDay(s)?workspaceDay(shown.date):'none')+'"');
+};
 function setupRouteWorkspace(){
   const shell=document.querySelector('#app > .app-shell'),panel=document.getElementById('panel');
   const mapCard=panel?.querySelector('.map-card'),grid=mapCard?.parentElement;
   const stops=grid?.querySelector('#routeStops')?.closest('section');
   if(!shell||!grid||!stops)return;
+  if(routeWorkspaceState.expanded===null)routeWorkspaceState.expanded=window.matchMedia?.('(min-width: 901px)').matches===true;
+  const tripKey=typeof tripGroup==='function'?tripGroup(state.trip.id):state.trip.id;
+  if(routeWorkspaceState.tripKey!==tripKey){routeWorkspaceState.tripKey=tripKey;routeWorkspaceState.day='all'}
   shell.classList.add('route-workspace-shell');panel.classList.add('route-workspace-panel');
   grid.classList.add('route-workspace-grid');stops.classList.add('route-workspace-stops');stops.id='workspace-stops';
   const originalInfo=[shell.querySelector(':scope > .topbar'),shell.querySelector(':scope > .car-toolbar'),shell.querySelector(':scope > .hero'),...Array.from(panel.children).filter(el=>el!==grid)].filter(Boolean);
@@ -82,6 +108,106 @@ function setupRouteWorkspace(){
     settings.onclick=()=>drawerBody.querySelector('[data-act="settings"]')?.click();fuel.append(settings);
   }
   stage.append(drawer);
+  // One-line day switcher; all existing proposal and stop actions stay bound.
+  const dayBar=document.createElement('div');dayBar.className='workspace-daybar';
+  const prevDay=routeWorkspaceButton('‹','day-prev'),nextDay=routeWorkspaceButton('›','day-next');
+  prevDay.setAttribute('aria-label','Día anterior');nextDay.setAttribute('aria-label','Día siguiente');
+  const daySelect=document.createElement('select');daySelect.id='workspace-day';daySelect.setAttribute('aria-label','Filtrar ruta por día');
+  dayBar.append(prevDay,daySelect,nextDay);
+  const routeList=stops.querySelector('#routeStops');routeList.before(dayBar);
+  const empty=document.createElement('p');empty.className='workspace-day-empty small muted';empty.textContent='No hay paradas ni propuestas para este día.';empty.hidden=true;routeList.after(empty);
+  let choices=[],filteredMap=null,filteredLines=[],lastFit=null;
+  function refreshDays(){
+    const suggestions=typeof pendingSuggestions==='function'?pendingSuggestions():[];
+    const preview=typeof proposalView==='function'?proposalView():null;
+    const available=workspaceDates(state.trip,suggestions,preview);
+    if(!available.includes(routeWorkspaceState.day))routeWorkspaceState.day='all';
+    if(available.join('|')!==choices.join('|')){
+      choices=available;daySelect.replaceChildren();
+      for(const day of choices){
+        const option=document.createElement('option');option.value=day;
+        option.textContent=day==='all'?'Todos los días':day==='none'?'Sin día':(typeof dateFmt==='function'?dateFmt(day):day);
+        daySelect.append(option);
+      }
+    }
+    daySelect.value=routeWorkspaceState.day;
+    const i=choices.indexOf(routeWorkspaceState.day);
+    prevDay.disabled=i<=0;nextDay.disabled=i>=choices.length-1;
+  }
+  function filterList(){
+    const day=routeWorkspaceState.day;
+    const cards=Array.from(routeList.querySelectorAll('[data-workspace-day]'));
+    for(const card of cards)card.hidden=!workspaceMatches(card.dataset.workspaceDay,day);
+    for(const connector of routeList.querySelectorAll('[data-workspace-connector]')){
+      const next=connector.nextElementSibling;
+      connector.hidden=day!=='all'&&(connector.dataset.workspaceConnector!==day||!next||next.dataset.workspaceDay!==day);
+    }
+    for(const section of routeList.querySelectorAll('.unscheduled-proposals'))section.hidden=day!=='all'&&day!=='none';
+    for(const placeholder of routeList.querySelectorAll('.empty'))placeholder.hidden=day!=='all';
+    empty.hidden=day==='all'||cards.some(card=>!card.hidden);
+  }
+  function filterMap(fit=false){
+    const map=state.map;
+    if(!map||!map._container?.isConnected||!map.hasLayer||!map.removeLayer||!map.addLayer)return;
+    const day=routeWorkspaceState.day,all=day==='all',points=[];
+    if(filteredMap!==map){filteredMap=map;filteredLines=[];lastFit=null}
+    for(const line of filteredLines)if(map.hasLayer(line))map.removeLayer(line);
+    filteredLines=[];
+    const visible=(layer,show)=>{
+      if(!layer)return;
+      if(show&&!map.hasLayer(layer))map.addLayer(layer);
+      else if(!show&&map.hasLayer(layer))map.removeLayer(layer);
+      if(show&&typeof layer.getLatLng==='function')points.push(layer.getLatLng());
+    };
+    const preview=typeof proposalView==='function'?proposalView():null;
+    const shown=stop=>preview?.stops.find(s=>s.id===stop.id)||stop;
+    for(const marker of state.markers||[]){
+      const stop=state.trip.stops.find(s=>s.id===marker._ttStopId);
+      visible(marker,all||!!stop&&workspaceMatches(shown(stop).date,day));
+    }
+    if(typeof suggestionMarkers!=='undefined'&&typeof pendingSuggestions==='function'){
+      for(const proposal of pendingSuggestions()){
+        const date=proposalHasDay(proposal)?displayedSuggestion(proposal).date:null;
+        visible(suggestionMarkers.get(proposal.id),workspaceMatches(date,day));
+      }
+    }
+    visible(state.polyline,all);
+    for(const layer of map._ttProposalLayers||[]){
+      const target=preview?.stops.find(s=>s.id===layer._ttToId);
+      const show=all||!!target&&workspaceMatches(target.date,day);
+      visible(layer,show);
+      if(show&&!all&&layer.getLatLngs)points.push(...layer.getLatLngs());
+    }
+    if(typeof tollMapMarkers!=='undefined')for(const marker of tollMapMarkers)visible(marker,all);
+    // Keep confirmed incoming legs for the selected arrival day. Never invent or request geometry.
+    if(!all&&day!=='none'&&typeof savedRouteLeg==='function'&&typeof L!=='undefined'){
+      const t=state.trip;
+      for(let i=1;i<t.stops.length;i++){
+        const to=t.stops[i];if(!workspaceMatches(shown(to).date,day))continue;
+        const leg=savedRouteLeg(t,t.stops[i-1],to);
+        if(!leg?.geometry?.length)continue;
+        const geometry=leg.geometry.map(([lng,lat])=>[lat,lng]);
+        filteredLines.push(L.polyline(geometry,{weight:6,opacity:.82,lineJoin:'round',lineCap:'round'}).addTo(map));
+        points.push(...geometry);
+      }
+    }
+    if((fit||lastFit!==day)&&points.length){
+      const desktop=window.matchMedia?.('(min-width: 901px)').matches===true;
+      const expanded=routeWorkspaceState.expanded;
+      const left=expanded&&desktop&&routeWorkspaceState.infoOpen?drawer.offsetWidth+20:35;
+      const right=expanded&&desktop&&routeWorkspaceState.stopsOpen?stops.offsetWidth+20:35;
+      if(points.length===1)map.setView(points[0],12);
+      else map.fitBounds(points,{paddingTopLeft:[left,expanded?130:35],paddingBottomRight:[right,45],maxZoom:13});
+    }
+    lastFit=day;
+  }
+  function refreshFilter(fit=false){refreshDays();filterList();filterMap(fit)}
+  routeWorkspaceRefresh=refreshFilter;
+  function setDay(day){routeWorkspaceState.day=day;refreshFilter(true)}
+  daySelect.onchange=()=>setDay(daySelect.value);
+  prevDay.onclick=()=>{const i=choices.indexOf(routeWorkspaceState.day);if(i>0)setDay(choices[i-1])};
+  nextDay.onclick=()=>{const i=choices.indexOf(routeWorkspaceState.day);if(i<choices.length-1)setDay(choices[i+1])};
+  refreshDays();filterList();
   function moveInfo(){
     for(const node of originalInfo){
       if(anchors.has(node))continue;
@@ -103,6 +229,8 @@ function setupRouteWorkspace(){
     if(expanded)moveInfo();else restoreInfo();
     placeFloatingControls(expanded);
     shell.classList.toggle('map-expanded',expanded);
+    shell.classList.toggle('workspace-info-visible',expanded&&infoOpen);
+    shell.classList.toggle('workspace-route-visible',expanded&&stopsOpen);
     grid.classList.toggle('workspace-stops-closed',!stopsOpen);
     stage.classList.toggle('workspace-info-open',expanded&&infoOpen);
     stops.hidden=!stopsOpen;drawer.hidden=!expanded||!infoOpen;
@@ -171,9 +299,9 @@ function setupRouteWorkspace(){
 }
 const renderWithoutWorkspace=render;
 render=function(){
-  routeWorkspaceObserver?.disconnect();routeWorkspaceObserver=null;
+  routeWorkspaceObserver?.disconnect();routeWorkspaceObserver=null;routeWorkspaceRefresh=null;
   cancelWorkspaceSearch();
-  if(!state.trip||state.tab!=='ruta')Object.assign(routeWorkspaceState,{expanded:false,stopsOpen:true,infoOpen:false});
+  if(!state.trip||state.tab!=='ruta')Object.assign(routeWorkspaceState,{expanded:null,stopsOpen:true,infoOpen:false,day:'all',tripKey:null});
   const result=renderWithoutWorkspace();
   if(state.trip&&state.tab==='ruta')setupRouteWorkspace();
   return result;

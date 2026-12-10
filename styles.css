@@ -284,3 +284,59 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
  .map-expanded .route-workspace-grid #map{height:360px}
  .route-workspace-stops{max-height:none;overflow:visible}
 }
+
+
+/* Workspace refinement: reserve real space for both sidebars and contain Leaflet's layers. */
+.route-workspace-grid .map-card{position:relative;isolation:isolate;z-index:0;min-width:0}
+.route-workspace-grid .route-map-wrap{position:relative;isolation:isolate;min-width:0}
+.route-workspace-grid #map{z-index:0;min-width:0}
+.route-workspace-stops{position:relative;z-index:1;scrollbar-width:thin;scrollbar-color:var(--control-line) transparent}
+.route-workspace-stops .stop-item{grid-template-columns:36px minmax(0,1fr);gap:8px 10px;padding:12px}
+.route-workspace-stops .stop-item>div:nth-child(2){min-width:0;overflow-wrap:break-word}
+.route-workspace-stops .stop-item>div:nth-child(2)>h4{line-height:1.35;overflow-wrap:anywhere}
+.route-workspace-stops .stop-item>div:nth-child(2)>.small{display:block;line-height:1.45;margin:3px 0}
+.route-workspace-stops .stop-item>.item-actions{grid-column:2;max-width:none;justify-content:flex-start;gap:6px;min-width:0}
+.route-workspace-stops .stop-meta{gap:4px 8px;line-height:1.45;overflow-wrap:break-word}
+.route-workspace-stops .stop-meta .leg-distance{flex-basis:100%}
+.route-workspace-stops .stop-meta .pill{padding:4px 8px}
+.route-workspace-stops .suggestion-item{grid-template-columns:minmax(0,1fr);gap:8px;padding:10px}
+.route-workspace-stops .suggestion-content{grid-template-columns:28px minmax(0,1fr)}
+.route-workspace-stops .suggestion-summary{overflow-wrap:anywhere;line-height:1.4}
+.route-workspace-stops .suggestion-actions{display:flex;flex-wrap:wrap;justify-content:flex-end}
+.route-workspace-stops .suggestion-votes{line-height:1.4}
+.route-workspace-stops .stop-car-popover{right:auto;left:0;width:min(240px,calc(100vw - 80px));max-width:100vw}
+.workspace-info{z-index:20;isolation:isolate;min-width:0}
+.workspace-drawer-body{scrollbar-width:thin;scrollbar-color:var(--control-line) transparent}
+.workspace-info .topbar{margin-bottom:10px}
+.workspace-info .logo{width:38px;height:38px}
+.workspace-info .top-actions{gap:5px}
+.workspace-info .top-actions .btn{font-size:.77rem;padding:8px 10px}
+.workspace-info .top-actions .icon-btn{width:36px;height:36px}
+.workspace-info .trip-hero .metric{min-width:0;padding:9px}
+.workspace-info .trip-hero .metric strong{font-size:1.03rem;overflow-wrap:anywhere}
+.workspace-info .workspace-fuel-total{gap:4px 10px}
+.map-expanded .route-workspace-grid{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) clamp(320px,25vw,420px)}
+.map-expanded .route-workspace-grid.workspace-stops-closed{grid-template-columns:minmax(0,1fr)}
+.map-expanded .workspace-stage{isolation:isolate}
+.map-expanded .route-workspace-grid .route-map-wrap{flex:1 1 0;min-height:0}
+.map-expanded .route-status,.map-expanded .route-attribution{flex-shrink:0}
+.map-expanded .route-status:empty{display:none}
+@media(min-width:1200px){
+ .map-expanded .workspace-stage.workspace-info-open{display:grid;grid-template-columns:clamp(265px,20vw,330px) minmax(0,1fr);gap:8px}
+ .map-expanded .workspace-stage.workspace-info-open>.workspace-info{position:relative;inset:auto;grid-column:1;grid-row:1;width:auto;height:100%;min-height:0;box-shadow:none}
+ .map-expanded .workspace-stage.workspace-info-open>.route-workspace-grid{grid-column:2;grid-row:1;min-width:0}
+ .map-expanded .workspace-stage.workspace-info-open>.route-workspace-grid:not(.workspace-stops-closed){grid-template-columns:minmax(0,1fr) clamp(305px,23vw,380px)}
+}
+@media(max-width:1199px){
+ .map-expanded .workspace-info{width:min(330px,calc(100% - 24px))}
+}
+@media(max-width:900px){
+ .map-expanded .route-workspace-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,38%)}
+ .map-expanded .route-workspace-grid.workspace-stops-closed{grid-template-rows:minmax(0,1fr)}
+ .map-expanded .workspace-info{width:min(360px,100%);z-index:20}
+}
+@media(max-width:580px){
+ .route-workspace-stops .stop-item{padding:10px;grid-template-columns:32px minmax(0,1fr);gap:6px 8px}
+ .route-workspace-stops .stop-item .stop-num{width:30px;height:30px}
+ .map-expanded .workspace-info{width:100%}
+}

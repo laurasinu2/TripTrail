@@ -1,6 +1,6 @@
 // Route workspace: preserve existing controls and map instances when changing layout.
 const routeWorkspaceState={expanded:false,stopsOpen:true,infoOpen:false};
-let routeWorkspaceSearch=null;
+let routeWorkspaceSearch=null,routeWorkspaceObserver=null;
 function cancelWorkspaceSearch(){
   routeWorkspaceSearch?.abort();
   routeWorkspaceSearch=null;
@@ -38,6 +38,15 @@ function setupRouteWorkspace(){
   toolbar.prepend(form);
   const input=form.querySelector('input'),results=form.querySelector('.workspace-search-results');
   let searchMarker=null,returnScroll=0;
+  // Refit Leaflet when a drawer or viewport changes the actual map dimensions.
+  if(typeof ResizeObserver==='function'){
+    const observer=new ResizeObserver(()=>{
+      if(!mapCard.isConnected){observer.disconnect();return}
+      resizeWorkspaceMap();
+    });
+    observer.observe(mapCard);
+    routeWorkspaceObserver=observer;
+  }
   const stage=document.createElement('div');stage.className='workspace-stage';
   grid.before(toolbar,stage);stage.append(grid);
   const drawer=document.createElement('aside');drawer.id='workspace-info';drawer.className='workspace-info card';drawer.setAttribute('aria-label','Viaje, coche y combustible');drawer.hidden=true;
@@ -75,6 +84,7 @@ function setupRouteWorkspace(){
     if(expanded)moveInfo();else restoreInfo();
     shell.classList.toggle('map-expanded',expanded);
     grid.classList.toggle('workspace-stops-closed',!stopsOpen);
+    stage.classList.toggle('workspace-info-open',expanded&&infoOpen);
     stops.hidden=!stopsOpen;drawer.hidden=!expanded||!infoOpen;
     form.hidden=!expanded;toggleInfo.hidden=!expanded;
     expand.textContent=expanded?'Minimizar mapa':'Ampliar mapa';
@@ -141,6 +151,7 @@ function setupRouteWorkspace(){
 }
 const renderWithoutWorkspace=render;
 render=function(){
+  routeWorkspaceObserver?.disconnect();routeWorkspaceObserver=null;
   cancelWorkspaceSearch();
   if(!state.trip||state.tab!=='ruta')Object.assign(routeWorkspaceState,{expanded:false,stopsOpen:true,infoOpen:false});
   const result=renderWithoutWorkspace();

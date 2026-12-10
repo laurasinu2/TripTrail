@@ -1,5 +1,5 @@
-const CACHE='triptrail-v45';
-const CORE=['./','./index.html','./styles.css?v=45','./app.js?v=45','./accounts.js?v=45','./route-suggestions.js?v=45','./trip-cars.js?v=45','./expense-bills.js?v=45','./routing-options.js?v=45','./packing-items.js?v=45','./itinerary-times.js?v=45','./proposal-routing.js?v=45','./route-layout.js?v=45','./map-pois.js?v=45','./supabase-config.js?v=45','./manifest.webmanifest','./icon.svg','./assets/logo/logo.png'];
+const CACHE='triptrail-v46';
+const CORE=['./','./index.html','./styles.css?v=46','./app.js?v=46','./accounts.js?v=46','./route-suggestions.js?v=46','./trip-cars.js?v=46','./expense-bills.js?v=46','./routing-options.js?v=46','./packing-items.js?v=46','./itinerary-times.js?v=46','./proposal-routing.js?v=46','./route-layout.js?v=46','./map-pois.js?v=46','./supabase-config.js?v=46','./manifest.webmanifest','./icon.svg','./assets/logo/logo.png'];
 
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(CORE)).then(()=>self.skipWaiting()));

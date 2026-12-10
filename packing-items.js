@@ -74,8 +74,18 @@ function openPackingItemEditor(id){
 }
 function openPackingEditor(stopId=null,containerId=null){
  const trip=state.trip.id,stop=state.trip.stops.find(s=>s.id===stopId);if(stopId&&!stop)throw new Error('La actividad ya no existe.');
- const groups=packingGroups(),catalog=groups.map(g=>{const rows=packingItems().filter(i=>packingContainerId(i)===g.id);return rows.length?'<section class="packing-selection-group"><h3>'+esc(g.name)+'</h3>'+rows.map(i=>'<label class="packing-select-row"><input type="checkbox" data-packing-select="'+esc(i.id)+'" '+(packingStopIds(i).includes(stopId)?'checked':'')+'><span>'+esc(i.title)+(i.packed?' <small class="muted">✓ preparado</small>':'')+'</span></label>').join('')+'</section>':''}).join('');
- const a=modal(stop?'Equipaje para '+stop.name:'Añadir al equipaje',(stop?'<p class="small muted">Selecciona objetos existentes sin duplicarlos.</p><div class="packing-selection">'+(catalog||'<p class="small muted">Todavía no hay material.</p>')+'</div>':'')+'<div class="field"><label>Contenedor de los nuevos objetos</label><select id="packing-container-select">'+packingContainerOptions(containerId||(stop&&groups.some(g=>g.id==='activity:'+stop.id)?'activity:'+stop.id:null))+'</select></div><div class="field"><label>'+ (stop?'Añadir material nuevo (opcional)':'Objetos, uno por línea')+'</label><textarea id="packing-names" rows="4" maxlength="8050" placeholder="Botella de agua&#10;Chaqueta&#10;Cargador"></textarea></div>'+(stop?'<p class="small muted">Desmarcar solo desvincula el objeto de esta parada.</p>':''),[{id:'cancel',label:'Cancelar'},{id:'save',label:stop?'Guardar selección':'Añadir',class:'primary'}]);
+ const groups=packingGroups(),catalog=groups.map(g=>{
+  const rows=packingItems().filter(i=>packingContainerId(i)===g.id);
+  if(!rows.length)return '';
+  const count=rows.filter(i=>packingStopIds(i).includes(stopId)).length;
+  return '<details class="packing-selection-group"><summary><span class="packing-selection-title">'+esc(g.name)+'</span><span class="packing-selection-count" data-packing-count>'+count+'/'+rows.length+'</span></summary><div class="packing-selection-contents">'+rows.map(i=>'<label class="packing-select-row"><input type="checkbox" data-packing-select="'+esc(i.id)+'" '+(packingStopIds(i).includes(stopId)?'checked':'')+'><span>'+esc(i.title)+(i.packed?' <small class="muted">✓ preparado</small>':'')+'</span></label>').join('')+'</div></details>';
+ }).join('');
+ const a=modal(stop?'Equipaje para '+stop.name:'Añadir al equipaje',(stop?'<p class="small muted">Despliega cada contenedor y selecciona el material que necesitas.</p><div class="packing-selection">'+(catalog||'<p class="small muted">Todavía no hay material.</p>')+'</div>':'')+'<div class="field"><label>Contenedor de los nuevos objetos</label><select id="packing-container-select">'+packingContainerOptions(containerId||(stop&&groups.some(g=>g.id==='activity:'+stop.id)?'activity:'+stop.id:null))+'</select></div><div class="field"><label>'+ (stop?'Añadir material nuevo (opcional)':'Objetos, uno por línea')+'</label><textarea id="packing-names" rows="4" maxlength="8050" placeholder="Botella de agua&#10;Chaqueta&#10;Cargador"></textarea></div>'+(stop?'<p class="small muted">Desmarcar solo desvincula el objeto de esta parada.</p>':''),[{id:'cancel',label:'Cancelar'},{id:'save',label:stop?'Guardar selección':'Añadir',class:'primary'}]);
+ if(stop)for(const group of $('.packing-selection-group')){
+  const inputs=[...group.querySelectorAll('[data-packing-select]')],count=group.querySelector('[data-packing-count]');
+  const update=()=>{count.textContent=inputs.filter(i=>i.checked).length+'/'+inputs.length};
+  inputs.forEach(input=>input.addEventListener('change',update));update();
+ }
  a.cancel.onclick=closeModal;a.save.onclick=()=>accountTask(a.save,async()=>{
   if(state.trip?.id!==trip)throw new Error('El viaje ha cambiado.');
   const titles=[...new Set($('#packing-names').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))],cid=$('#packing-container-select').value||null;

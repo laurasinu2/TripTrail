@@ -556,3 +556,16 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 .stop-packing-list li small{display:block;padding-left:13px;font-size:.68rem;color:var(--muted)}
 .stop-packing-list li.is-packed{text-decoration:line-through;color:var(--muted)}
 .workspace-point-menu [data-workspace="point-packing"]{display:flex;gap:6px;align-items:center}
+
+
+/* Compact collapsed container selectors in the activity packing dialog. */
+.packing-selection-group{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.packing-selection-group+.packing-selection-group{margin-top:7px}
+.packing-selection-group>summary{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 10px;cursor:pointer;list-style:none}
+.packing-selection-group>summary::-webkit-details-marker{display:none}
+.packing-selection-group>summary::before{content:'›';font-size:20px;line-height:1;flex:none;color:var(--muted);transition:transform .15s}
+.packing-selection-group[open]>summary::before{transform:rotate(90deg)}
+.packing-selection-title{flex:1;min-width:0;font-size:.86rem;font-weight:650;overflow-wrap:anywhere}
+.packing-selection-count{font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
+.packing-selection-contents{padding:0 12px 6px;border-top:1px solid var(--line)}
+.packing-selection-group>summary:focus-visible{outline:2px solid var(--accent-text);outline-offset:-3px}

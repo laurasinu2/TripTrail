@@ -10,6 +10,15 @@ apply('stop-items',{stopId:'b',selectedIds:['old'],items:[{id:'water',title:'Wat
 assert.equal(t.packingItems.length,2);assert.equal(h.packingForStop('a',t).length,1);assert.equal(h.packingForStop('b',t).length,2);
 apply('stop-items',{stopId:'a',selectedIds:[],items:[]});assert.equal(h.packingForStop('a',t).length,0);assert.equal(h.packingForStop('b',t).length,2);
 assert.throws(()=>apply('item-edit',{id:'old',title:'Forged'},'bob',false));
+apply('container-create',{id:'case',name:'Case'});
+apply('move-items',{ids:['old','water'],containerId:'case'});
+assert.equal(t.packingItems.length,2);
+assert.ok(t.packingItems.every(i=>h.packingContainerId(i)==='case'));
+assert.equal(h.packingForStop('b',t).length,2);
+assert.equal(t.packingItems[0].packed,true);
+assert.throws(()=>apply('move-items',{ids:['old','water'],containerId:'bag'},'bob',false));
+assert.throws(()=>apply('move-items',{ids:['old'],containerId:'missing'}));
+apply('move-items',{ids:['old','water'],containerId:'bag'});
 apply('container-remove',{id:'bag'});assert.equal(t.packingItems.length,2);assert.equal(h.packingForStop('b',t).length,2);assert.equal(h.packingContainerId(t.packingItems[0]),null);assert.equal(t.packingItems[0].packed,true);
 assert.ok(fs.readFileSync('map-pois.js','utf8').includes('openStopPackingView(stop.id)'));
 console.log('PASS: packing migration, reuse, unlinking, permissions and safe container deletion');

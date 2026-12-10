@@ -70,13 +70,14 @@ renderTrips=function(){
   $('.top-actions').insertAdjacentHTML('afterbegin',accountButton());
   const caption=$('.brand .small');if(caption)caption.textContent=account.user?'Viajes locales y compartidos':'Viajes en este dispositivo';
   $$('[data-act="delete-trip"]').forEach(b=>{const t=state.trips.find(t=>t.id===b.dataset.id);if(isShared(t)&&!isTripAdmin(t))b.hidden=true});
+  renderTripInvite();
   bindCommon();
 };
 const originalRender=render;
 render=function(){
   originalRender();
   if(!isShared())return;
-  $('#panel').insertAdjacentHTML('afterbegin',`<section class="card card-pad" style="margin-bottom:16px"><div class="row wrap"><span class="pill">${isTripAdmin()?'Admin':'Miembro'}</span><button class="btn" data-act="collaboration">Miembros</button><button class="btn" data-act="refresh-shared">Actualizar</button></div><p class="small muted">Los miembros proponen paradas y a\u00f1aden gastos. Solo el admin modifica el viaje y elimina gastos.</p></section>`);
+  $('#panel').insertAdjacentHTML('afterbegin',`<section class="card card-pad" style="margin-bottom:16px"><div class="row wrap"><span class="pill">${isTripAdmin()?'Admin':'Miembro'}</span><button class="btn" data-act="collaboration">${isTripAdmin()?'Miembros y compartir':'Miembros'}</button><button class="btn" data-act="refresh-shared">Actualizar</button></div><p class="small muted">Los miembros proponen paradas y a\u00f1aden gastos. Solo el admin modifica el viaje y elimina gastos.</p></section>`);
   if(!isTripAdmin()){
     $$('[data-act="add-stop"]').forEach(b=>b.textContent='Proponer parada');
     $$('[data-act="edit-stop"],[data-act="up-stop"],[data-act="down-stop"],[data-act="edit-expense"],[data-act="budget"],[data-act="settings"],[data-act="optimize"],[data-act="settle"]').forEach(b=>b.hidden=true);
@@ -220,7 +221,7 @@ openStopModal=function(stop=null){
     const day=$('#s-date').value;if(day)requireStopSchedule(day,$('#s-time').value);
     const name=$('#s-name').value.trim(),reason=$('#proposal-reason').value.trim(),cost=Number($('#proposal-cost').value),lat=Number($('#s-lat').value),lng=Number($('#s-lng').value);
     if(!name||!reason||!$('#proposal-cost').value||!Number.isFinite(cost)||cost<0||!$('#s-lat').value||!$('#s-lng').value||!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)throw new Error('Completa el nombre, motivo, coste y coordenadas v\u00e1lidas.');
-    const proposalData={...stopOSMIdentity(),...(day&&typeof collectStopTiming==='function'?collectStopTiming():{dayAnchor:null,timeAnchor:'auto',arrivalAnchor:null,departureAnchor:null,legDeparture:null,arrivalPending:false}),name,lat,lng,insertAfter:day?stop?.insertAfter||null:null,isDeparture:!!day&&$('#s-departure').checked===true,type:$('#s-type').value,date:day,time:day?$('#s-time').value:'',address:$('#s-address').value.trim(),notes:$('#s-notes').value.trim(),done:false};
+    const proposalData={...stopOSMIdentity(),emoji:collectStopEmoji(),...(day&&typeof collectStopTiming==='function'?collectStopTiming():{dayAnchor:null,timeAnchor:'auto',arrivalAnchor:null,departureAnchor:null,legDeparture:null,arrivalPending:false}),name,lat,lng,insertAfter:day?stop?.insertAfter||null:null,isDeparture:!!day&&$('#s-departure').checked===true,type:$('#s-type').value,date:day,time:day?$('#s-time').value:'',address:$('#s-address').value.trim(),notes:$('#s-notes').value.trim(),done:false};
     if(stop?.proposalId)await checked(account.client.rpc('tt_edit_stop_proposal',{s:stop.proposalId,stop_data:proposalData,new_reason:reason,new_cost:cost}));
     else await checked(account.client.from('tt_suggestions').insert({trip_id:state.trip.id,reason,estimated_cost:cost,stop:proposalData}));
     closeModal();state.tab='ruta';await refreshShared();render();
@@ -237,6 +238,108 @@ openMapPicker=function(){
   }
   originalMapPicker();
 };
+
+function validInviteId(value){return typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)?value.toLowerCase():null}
+function inviteIdFromUrl(href){try{return validInviteId(new URL(href).searchParams.get('join'))}catch{return null}}
+function tripInviteId(){return inviteIdFromUrl(window.location?.href)}
+function makeTripInviteLink(id,href=window.location?.href){
+ const group=validInviteId(id);if(!group)throw new Error('Invitación no válida');
+ const url=new URL(href);url.search='';url.hash='';url.searchParams.set('join',group);return url.href;
+}
+// Email confirmation always returns to the deployed app, never localhost.
+function signupRedirectUrl(invite=tripInviteId()){
+ const url='https://laurasinu2.github.io/TripTrail/';
+ return validInviteId(invite)?makeTripInviteLink(invite,url):url;
+}
+function inviteGroup(id){return typeof tripGroup==='function'?tripGroup(id):id}
+function inviteMemberCar(group){
+ if(!account.user)return null;
+ return [...account.trips.keys()].find(id=>inviteGroup(id)===group)||null;
+}
+function inviteButton(label,action,primary=false){
+ const button=document.createElement('button');button.type='button';button.className='btn'+(primary?' primary':'');button.textContent=label;button.onclick=action;return button;
+}
+function dismissTripInvite(){
+ const url=new URL(window.location.href);url.searchParams.delete('join');window.history.replaceState(window.history.state,'',url.href);render();
+}
+function renderTripInvite(){
+ const group=tripInviteId();
+ if(!group)return;
+ const shell=$('#app .app-shell');if(!shell)return;
+ const box=document.createElement('section');box.className='card card-pad trip-invite-card';
+ const title=document.createElement('h2');title.textContent='Invitación a un viaje';
+ const message=document.createElement('p');message.className='muted';
+ const actions=document.createElement('div');actions.className='row wrap';
+ const dismiss=inviteButton('Cerrar invitación',dismissTripInvite);
+ box.append(title,message,actions);shell.querySelector('.topbar')?.after(box);
+ function show(text,buttons){message.textContent=text;actions.replaceChildren(...buttons,dismiss)}
+ if(!account.user){
+  show('Inicia sesión o crea una cuenta para solicitar acceso. El administrador debe aprobar tu solicitud.',[inviteButton('Iniciar sesión / Crear cuenta',()=>openAccount(),true)]);return;
+ }
+ const userId=account.user.id;
+ const car=inviteMemberCar(group);
+ if(car){show('Ya tienes acceso a este viaje.',[inviteButton('Abrir viaje',()=>{dismissTripInvite();handleAction({act:'open-trip',id:car})},true)]);return}
+ const request=inviteButton('Solicitar acceso',()=>accountTask(request,async()=>{
+  await checked(account.client.rpc('tt_request_trip_access',{t:group}));
+  await refreshShared();render();
+ }),true);
+ const refresh=inviteButton('Comprobar autorización',()=>accountTask(refresh,async()=>{await refreshShared();render()}));
+ show('Consultando tu solicitud…',[]);
+ checked(account.client.from('tt_access_requests').select('status,assigned_trip_id').eq('trip_id',group).eq('user_id',userId).maybeSingle()).then(row=>{
+  if(!box.isConnected||account.user?.id!==userId)return;
+  if(row?.status==='pending')show('Solicitud enviada. Espera a que el administrador te autorice y te asigne un coche.',[refresh]);
+  else if(row?.status==='rejected')show('El administrador ha rechazado tu solicitud.',[refresh]);
+  else if(row?.status==='approved')show('La solicitud fue autorizada. Comprueba si tu acceso sigue activo.',[refresh]);
+  else show('Solicita acceso al viaje. No podrás ver la ruta ni los gastos hasta que el administrador te autorice.',[request]);
+ }).catch(error=>{if(box.isConnected&&account.user?.id===userId)show('No se pudo consultar la invitación: '+error.message,[refresh])});
+}
+async function attachTripInvites(id){
+ const group=inviteGroup(id);
+ if(!account.user||!account.trips.has(id)||account.trips.get(group)?.admin_id!==account.user.id)return;
+ const body=$('#modalBody'),actor=account.user.id;
+ if(!body)return;
+ const box=document.createElement('section');box.className='trip-invite-admin';
+ const title=document.createElement('h3');title.textContent='Compartir viaje';
+ const help=document.createElement('p');help.className='small muted';help.textContent='Envía este enlace. Cada persona debe iniciar sesión y solicitar acceso; tú decides si entra y en qué coche.';
+ const input=document.createElement('input');input.type='url';input.readOnly=true;input.value=makeTripInviteLink(group);input.setAttribute('aria-label','Enlace de invitación');
+ const copy=inviteButton('Copiar enlace',async()=>{
+  try{await navigator.clipboard.writeText(input.value);copy.textContent='Copiado';}
+  catch{input.focus();input.select();copy.textContent='Seleccionado: copia el enlace';}
+ },true);
+ const linkRow=document.createElement('div');linkRow.className='trip-invite-link';linkRow.append(input,copy);
+ const heading=document.createElement('h3');heading.textContent='Solicitudes de acceso';
+ const list=document.createElement('div');list.className='list';list.textContent='Consultando solicitudes…';
+ const refresh=inviteButton('Actualizar solicitudes',()=>loadRequests());
+ box.append(title,help,linkRow,heading,refresh,list);body.prepend(box);
+ async function loadRequests(){
+  try{
+   const rows=await checked(account.client.from('tt_access_requests').select('user_id,email,status,created_at').eq('trip_id',group).eq('status','pending').order('created_at'));
+   if(!box.isConnected||account.user?.id!==actor||state.trip?.id!==id)return;
+   list.replaceChildren();
+   if(!rows.length){list.textContent='No hay solicitudes pendientes.';return}
+   const cars=(typeof groupCars==='function'?groupCars(id):[{trip_id:id}]).filter(c=>account.trips.get(c.trip_id)?.admin_id===actor);
+   for(const row of rows){
+    const card=document.createElement('div');card.className='item trip-invite-request';
+    const name=document.createElement('strong');name.textContent=row.email;
+    const select=document.createElement('select');select.setAttribute('aria-label','Coche para '+row.email);
+    for(const car of cars){const option=document.createElement('option');option.value=car.trip_id;option.textContent=typeof carName==='function'?carName(car.trip_id):'Mi coche';select.append(option)}
+    select.value=cars.some(c=>c.trip_id===id)?id:cars[0]?.trip_id||'';
+    const actions=document.createElement('div');actions.className='row wrap';
+    const decide=(approve,button)=>accountTask(button,async()=>{
+     if(account.user?.id!==actor||state.trip?.id!==id)throw new Error('Vuelve a abrir las solicitudes del viaje.');
+     if(approve&&!validInviteId(select.value))throw new Error('Selecciona un coche.');
+     await checked(account.client.rpc('tt_decide_trip_access',{t:group,requester:row.user_id,approve,car:approve?select.value:null}));
+     await refreshShared();closeModal();render();if(state.trip?.id===id)await openCollaboration();
+    });
+    const accept=inviteButton('Autorizar',()=>decide(true,accept),true);
+    const reject=inviteButton('Rechazar',()=>decide(false,reject));
+    accept.disabled=!cars.length;actions.append(accept,reject);card.append(name,select,actions);list.append(card);
+   }
+  }catch(error){if(box.isConnected&&account.user?.id===actor)list.textContent='No se pudieron cargar las solicitudes: '+error.message}
+ }
+ await loadRequests();
+}
+
 function openAccount(){
   const configured=!!account.client;
   const actions=account.user?[{id:'logout',label:'Cerrar sesi\u00f3n'}]:[{id:'login',label:'Entrar',class:'primary'},{id:'signup',label:'Crear cuenta'}];
@@ -257,7 +360,7 @@ function openAccount(){
       const email=$('#account-email'),password=$('#account-password');
       if(!email.reportValidity()||!password.reportValidity())return;
       const credentials={email:email.value.trim(),password:password.value};
-      const result=await checked(mode==='login'?account.client.auth.signInWithPassword(credentials):account.client.auth.signUp(credentials));
+      const result=await checked(mode==='login'?account.client.auth.signInWithPassword(credentials):account.client.auth.signUp({...credentials,options:{emailRedirectTo:signupRedirectUrl()}}));
       if(result.session){await resetAccount(result.user);closeModal()}
       else alert('Revisa tu email para confirmar la cuenta y despu\u00e9s inicia sesi\u00f3n.');
     });
@@ -286,13 +389,16 @@ async function openCollaboration(){
       closeModal();await openCollaboration();
     }));
   }
+  if(admin)await attachTripInvites(id);
 }
 window.startTripTrailAccounts=async()=>{
   await window.startTripTrail();
   if(!window.__triptrailBooted)return;
+  if(tripInviteId()){state.trip=null;prefs.currentTrip='';render()}
   const config=window.TRIPTRAIL_SUPABASE;
   if(!config?.url||!window.supabase)return;
   account.client=window.supabase.createClient(config.url,config.publishableKey);
+  if(tripInviteId())render();
   try{
     const {session}=await checked(account.client.auth.getSession());
     if(session)await resetAccount(session.user);

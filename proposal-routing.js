@@ -30,7 +30,7 @@ initMap=async function(){
    const from=preview.stops[i-1],to=preview.stops[i];if(!from.proposalId&&!to.proposalId)continue;
    const leg=savedRouteLeg(preview,from,to);if(!leg?.geometry?.length)continue;
    const author=to.proposalId?to.createdBy:from.createdBy;
-   L.polyline(leg.geometry.map(([lng,lat])=>[lat,lng]),{color:routeAccountColor(author),weight:4,opacity:.85,dashArray:'6 8',interactive:false}).addTo(map);
+   const layer=L.polyline(leg.geometry.map(([lng,lat])=>[lat,lng]),{color:routeAccountColor(author),weight:4,opacity:.85,dashArray:'6 8',interactive:false}).addTo(map);layer._ttToId=to.id;(map._ttProposalLayers||=[]).push(layer);
   }
   const list=$('#routeStops');if(list){list.innerHTML=stopList(state.trip.stops);bindCommon()}
   const status=$('#proposal-route-status');if(status)status.textContent='Propuestas ORS: '+num(preview.routeCache?.distanceKm||0)+' km, '+fmtDuration(preview.routeCache?.durationSec||0)+'. Horarios provisionales; 2 h entre llegada y siguiente salida.';
@@ -42,4 +42,10 @@ const cardWithoutPreviewLeg=stopCard;
 stopCard=function(stop){let html=cardWithoutPreviewLeg(stop);if(stop._preview&&stop._previewLeg)html=html.replace(/<span class="leg-distance">[^<]*<\/span>/,`<span class="leg-distance">${num(stop._previewLeg.distanceKm)} km desde ${esc(stop._previewPrevious)} ? ${fmtDuration(stop._previewLeg.durationSec)} ? propuesta ORS</span>`);return html};
 const resetWithoutProposalPlans=resetAccount;
 resetAccount=async function(user){proposalPlans.clear();return resetWithoutProposalPlans(user)};
+// Run after all Leaflet marker/preview wrappers have finished, including asynchronous proposals.
+const mapBeforeWorkspaceFilter=initMap;
+initMap=async function(){
+ const element=$('#map');await mapBeforeWorkspaceFilter();
+ if(element?.isConnected&&$('#map')===element&&typeof routeWorkspaceRefresh==='function')routeWorkspaceRefresh();
+};
 startTravel().catch(error=>alert(error.message));

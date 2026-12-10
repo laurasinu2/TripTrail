@@ -163,3 +163,28 @@ Las propuestas sin fecha se muestran en **Ideas sin día** y como marcadores ais
 ### Propuestas compartidas entre coches
 
 Todas las propuestas pendientes y sus votos son comunes a los miembros del mismo viaje, incluso si pertenecen a coches distintos. No se comparten los gastos ni las paradas confirmadas de otros coches. El administrador elige uno, varios o todos los coches antes de aceptar; una propuesta aceptada solo pasa al itinerario de los coches seleccionados. En instalaciones existentes, aplicar también `supabase/add-group-proposals.sql` después de `supabase/add-proposal-unscheduled.sql` antes de publicar v29.
+
+
+### Invitaciones privadas por enlace
+
+Para instalaciones existentes, ejecutar `supabase/add-trip-access.sql` después de las migraciones de coches y propuestas de grupo. En Miembros y compartir, el administrador copia el enlace, actualiza solicitudes y autoriza o rechaza indicando el coche. El invitado inicia sesión, solicita acceso y pulsa Comprobar autorización. El enlace por sí solo no concede acceso. Los nuevos miembros empiezan con peso de reparto cero; revisar Viajeros después de aprobar. En Supabase Auth, permitir la URL de GitHub Pages como redirect URL para confirmaciones de correo.
+
+
+### Confirmación de correo en GitHub Pages
+
+En Supabase Authentication → URL Configuration, configurar Site URL como `https://laurasinu2.github.io/TripTrail/` y añadir esa URL y `https://laurasinu2.github.io/TripTrail/**` a Redirect URLs para conservar `?join=...`. El registro siempre indica `emailRedirectTo` hacia la web publicada, también para invitaciones. Mantener el enlace `{{ .ConfirmationURL }}` en la plantilla Confirm signup. Los enlaces antiguos que contengan localhost deben sustituirse por una nueva confirmación.
+
+
+### Acceso a la aplicación
+
+El antiguo PIN local se ha retirado. Los viajes compartidos mantienen la autenticación de Supabase y los permisos de acceso. Los viajes locales siguen disponibles en el dispositivo; al arrancar se elimina únicamente la antigua preferencia `tt-pin`.
+
+
+### Imágenes del mapa y política de OpenStreetMap
+
+Las teselas de `tile.openstreetmap.org` requieren un Referer HTTP válido. La aplicación usa `strict-origin-when-cross-origin`: las solicitudes externas HTTPS incluyen el origen de GitHub Pages, pero no la ruta ni los parámetros de invitación. No usar `no-referrer` ni `same-origin` como política global. El navegador gestiona la caché HTTP de teselas; el service worker no intercepta solicitudes externas. Consultar https://operations.osmfoundation.org/policies/tiles/ si el proveedor continúa bloqueando la carga. No intentar eludir bloqueos; revisar las condiciones del proveedor.
+
+
+### Capas de puntos de interés e Ir ahora
+
+Capas opcionales apagadas inicialmente: parkings, picos, esquí, pueblos, supermercados, gasolineras y miradores. La consulta manual de una zona visible pequeña (zoom mínimo 12) usa Overpass público con máximo 20 resultados por categoría, caché temporal, intervalo mínimo 20 segundos y pausa ante límites. No hay consultas al desplazar el mapa. Los centros de vías/relaciones son aproximados; comprobar accesos. Fuente: OpenStreetMap. Google Maps/Waze reciben únicamente coordenadas del destino. Ir ahora crea o actualiza una parada con salida en la hora local de confirmación para administradores; miembros envían una propuesta fechada pendiente de autorización. La estimación ORS parte de la parada anterior, no de la ubicación GPS. Las capas no requieren cambios SQL. Para un volumen público mayor, usar proveedor contratado o instancia propia de Overpass.

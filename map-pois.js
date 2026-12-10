@@ -30,10 +30,9 @@ function immediateStopFields(point,now,first=false){
 }
 function openImmediateStop(point,existing=null){
  if(!validMapPoint(point)||!state.trip)return;
- const tripId=state.trip.id,admin=isTripAdmin(),shared=isShared(),actor=account.user?.id,now=new Date();
+ const tripId=state.trip.id,admin=isTripAdmin(),shared=isShared(),actor=account.user?.id;
  const initial=point.name||point.display_name?.split(',')[0]||'Parada improvisada';
- const clock=clockFields(now);
- const a=modal('Ir ahora', '<p class="notice">Salida: '+esc(clock.date+' · '+clock.time)+'. '+(admin?'Añadir o actualizar la parada en el horario.':'Enviar una propuesta para que el administrador la autorice.')+'</p><div class="field"><label for="now-name">Nombre</label><input id="now-name" maxlength="160" value="'+esc(initial)+'" required></div>'+(admin?'':'<div class="field"><label for="now-reason">Motivo</label><textarea id="now-reason" required maxlength="4000"></textarea></div><div class="field"><label for="now-cost">Coste estimado (€)</label><input id="now-cost" type="number" min="0" max="9999999999.99" step="0.01" value="0" required></div>')+'<p class="small muted">La hora de llegada se calculará con los tramos disponibles desde la parada anterior; la navegación externa utiliza tu ubicación actual. No se registra tu ubicación GPS.</p>',[{id:'cancel',label:'Cancelar'},{id:'save',label:admin?'Guardar e ir ahora':'Proponer e ir ahora',class:'primary'}],'Ruta');
+ const a=modal('Ir ahora', '<p class="notice">La salida se registrará con la hora de confirmación. '+(admin?'Añadir o actualizar la parada en el horario.':'Enviar una propuesta para que el administrador la autorice.')+'</p><div class="field"><label for="now-name">Nombre</label><input id="now-name" maxlength="160" value="'+esc(initial)+'" required></div>'+(admin?'':'<div class="field"><label for="now-reason">Motivo</label><textarea id="now-reason" required maxlength="4000"></textarea></div><div class="field"><label for="now-cost">Coste estimado (€)</label><input id="now-cost" type="number" min="0" max="9999999999.99" step="0.01" value="0" required></div>')+'<p class="small muted">La hora de llegada se calculará con los tramos disponibles desde la parada anterior; la navegación externa utiliza tu ubicación actual. No se registra tu ubicación GPS.</p>',[{id:'cancel',label:'Cancelar'},{id:'save',label:admin?'Guardar e ir ahora':'Proponer e ir ahora',class:'primary'}],'Ruta');
  a.cancel.onclick=closeModal;
  a.save.onclick=()=>accountTask(a.save,async()=>{
   if(state.trip?.id!==tripId||account.user?.id!==actor||isTripAdmin()!==admin)throw new Error('El viaje o los permisos han cambiado.');
@@ -41,6 +40,7 @@ function openImmediateStop(point,existing=null){
   const t=state.trip,original=existing&&t.stops.find(s=>s.id===existing.id);
   if(existing&&admin&&!original)throw new Error('La parada ya no está disponible.');
   if(original?.isDeparture)throw new Error('El punto de salida original no se modifica con Ir ahora. Selecciona otro punto.');
+  const now=new Date(),clock=clockFields(now);
   const draft=immediateStopFields({name,lat:point.lat,lng:point.lng,address:point.address||point.display_name||Number(point.lat).toFixed(5)+', '+Number(point.lng).toFixed(5),type:point.type||'Parada',emoji:validStopEmoji(point.emoji),osm_type:point.osm_type||null,osm_id:point.osm_id||null,notes:original?.notes||''},now,admin&&!t.stops.length);
   if(admin){
    const before=structuredClone(t);
@@ -104,7 +104,7 @@ function poiQuery(bounds,selected){
  const bbox=bounds.join(',');
  const keys=[...new Set(selected)].filter(k=>Object.hasOwn(poiCategories,k)).sort();
  if(!keys.length)throw new Error('Selecciona una categoría');
- return '[out:json][timeout:15][maxsize:16777216];'+keys.map(k=>'('+poiCategories[k].filters.map(f=>'nwr'+f+'('+bbox+');').join('')+');out center 35;').join('');
+ return '[out:json][timeout:15][maxsize:16777216];'+keys.map(k=>'('+poiCategories[k].filters.map(f=>'nwr'+f+'('+bbox+');').join('')+');out center 20;').join('');
 }
 function poiKinds(tags={}){
  return [tags.amenity==='parking'?'parking':null,tags.natural==='peak'?'peaks':null,['downhill','nordic'].includes(tags['piste:type'])||tags.landuse==='winter_sports'?'ski':null,['town','village','hamlet'].includes(tags.place)?'towns':null,tags.shop==='supermarket'?'supermarkets':null,tags.amenity==='fuel'?'fuel':null,tags.tourism==='viewpoint'?'viewpoints':null].filter(Boolean);
@@ -114,7 +114,7 @@ function parsePoiResponse(data,selected){
  for(const item of Array.isArray(data?.elements)?data.elements:[]){
   const id=item.type+'/'+item.id;
   if(seen.has(id)||!['node','way','relation'].includes(item.type)||!Number.isSafeInteger(item.id))continue;
-  const kinds=poiKinds(item.tags).filter(k=>selected.includes(k)&&(counts[k]||0)<35);
+  const kinds=poiKinds(item.tags).filter(k=>selected.includes(k)&&(counts[k]||0)<20);
   const point={lat:item.lat??item.center?.lat,lng:item.lon??item.center?.lon};
   if(!kinds.length||!validMapPoint(point))continue;
   const k=kinds[0],cat=poiCategories[k];seen.add(id);counts[k]=(counts[k]||0)+1;
@@ -154,7 +154,7 @@ async function loadVisiblePois(button){
   const response=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:new URLSearchParams({data:poiQuery(bounds,selected)}),signal:controller.signal});
   if(!response.ok){
    if([403,429,503,504].includes(response.status)){
-    const retry=Number(response.headers.get('Retry-After'));poiState.blockedUntil=Date.now()+Math.max(120000,Number.isFinite(retry)?retry*1000:0);
+    const retry=Number(response.headers.get('Retry-After'));poiState.blockedUntil=response.status===403?Infinity:Date.now()+Math.max(120000,Number.isFinite(retry)?retry*1000:0);
    }
    throw new Error('OpenStreetMap no disponible ('+response.status+').');
   }
@@ -162,7 +162,7 @@ async function loadVisiblePois(button){
   if(controller.signal.aborted||state.trip?.id!==trip||poiState.controller!==controller)return;
   const places=parsePoiResponse(data,selected);
   poiState.cache.set(key,{time:Date.now(),places});while(poiState.cache.size>12)poiState.cache.delete(poiState.cache.keys().next().value);
-  poiState.places=places;poiState.loaded=true;drawPoiLayer();poiStatus(places.length+' lugares · hasta 35 por categoría');
+  poiState.places=places;poiState.loaded=true;drawPoiLayer();poiStatus(places.length+' lugares · hasta 20 por categoría');
  }catch(error){if(poiState.controller===controller)poiStatus(controller.signal.aborted?'Consulta cancelada o demasiado lenta.':error.message)}
  finally{clearTimeout(timeout);if(poiState.controller===controller)poiState.controller=null;button.disabled=false}
 }

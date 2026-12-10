@@ -120,7 +120,7 @@ openStopModal=function(stop=null){
 const cardWithoutConnectors=stopCard;
 stopCard=function(stop){
  let html=cardWithoutConnectors(stop);
- if(stop.nextDeparture)html=html.replace('</h4>',`</h4><span class="small muted">Salida siguiente: ${esc(stop.nextDeparture.replace('T',' '))}${stop.id===state.trip.stops[0]?.id?'':' (+2 h m\u00edn.)'}</span>`);
+ if(stop.nextDeparture)html=html.replace('</h4>',`</h4><span class="small muted">Salida siguiente: ${esc(stop.nextDeparture.replace('T',' '))}${stop.id===state.trip.stops[0]?.id||state.trip.stops[state.trip.stops.findIndex(s=>s.id===stop.id)+1]?.immediateDeparture?'':' (+2 h m\u00edn.)'}</span>`);
  if(stop.immediateDeparture&&stop.departureAnchor)html=html.replace('</h4>','</h4><span class="pill immediate-stop">Ir ahora · '+esc(stop.departureAnchor.replace('T',' '))+'</span>');
  if(stop._preview)html=html.replace('</h4>','</h4><span class="small muted">Horario provisional con propuestas</span>');
  const i=state.trip.stops.findIndex(s=>s.id===stop.id),next=state.trip.stops[i+1];

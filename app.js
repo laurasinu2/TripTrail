@@ -242,7 +242,7 @@ function showChoice(title,choices){const acts=modal(title,choices.map((c,i)=>`<b
 function openTripModal(){const a=modal('Crear viaje',`<div class="field"><label>Nombre</label><input id="t-name" placeholder="Ej. Dolomitas 2027" autofocus></div><div class="form-grid"><div class="field"><label>Inicio</label><input id="t-start" type="date"></div><div class="field"><label>Fin</label><input id="t-end" type="date"></div></div><div class="field"><label>Presupuesto total opcional</label><input id="t-budget" type="number" min="0" step="0.01" placeholder="0"></div>`,[{id:'cancel',label:'Cancelar'},{id:'save',label:'Crear viaje',class:'primary'}],'Nuevo roadtrip');a.cancel.onclick=closeModal;a.save.onclick=async()=>{const t=blankTrip($('#t-name').value.trim()||'Nuevo viaje');t.startDate=$('#t-start').value;t.endDate=$('#t-end').value;t.budget=Number($('#t-budget').value||0);await idbPut('trips',t);state.trips.push(t);state.trip=structuredClone(t);prefs.currentTrip=t.id;closeModal();render()}}
 
 
-const stopEmojiOptions=['📍','🚩','🏠','🏨','🏕️','🛏️','🍴','🍕','🍔','☕','🥐','🛒','⛽','🔌','🅿️','🚗','🚐','🚆','⛴️','✈️','🏔️','⛰️','🥾','🧗','🎿','🏂','🚴','🌲','🌳','🌊','🏖️','🏞️','💧','🌅','📸','🏰','🏛️','⛪','🎟️','🎡','🎢','🎭','🎵','🛍️','🧺','🚻','🚿','💊','🏥','⭐','❤️','🎉'];
+const stopEmojiOptions=['📍','🚩','🏘️','🏠','🏨','🏕️','🛏️','🍴','🍕','🍔','☕','🥐','🛒','⛽','🔌','🅿️','🚗','🚐','🚆','⛴️','✈️','🏔️','⛰️','🥾','🧗','🎿','🏂','🚴','🌲','🌳','🌊','🏖️','🏞️','💧','🌅','📸','🏰','🏛️','⛪','🎟️','🎡','🎢','🎭','🎵','🛍️','🧺','🚻','🚿','💊','🏥','⭐','❤️','🎉'];
 function validStopEmoji(value){return typeof value==='string'&&stopEmojiOptions.includes(value)?value:''}
 function stopDisplayIcon(stop){return validStopEmoji(stop?.emoji)||stopIcon(stop?.type)}
 function stopEmojiField(stop={}){

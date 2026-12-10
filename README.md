@@ -173,3 +173,8 @@ Para instalaciones existentes, ejecutar `supabase/add-trip-access.sql` después 
 ### Confirmación de correo en GitHub Pages
 
 En Supabase Authentication → URL Configuration, configurar Site URL como `https://laurasinu2.github.io/TripTrail/` y añadir esa URL y `https://laurasinu2.github.io/TripTrail/**` a Redirect URLs para conservar `?join=...`. El registro siempre indica `emailRedirectTo` hacia la web publicada, también para invitaciones. Mantener el enlace `{{ .ConfirmationURL }}` en la plantilla Confirm signup. Los enlaces antiguos que contengan localhost deben sustituirse por una nueva confirmación.
+
+
+### Acceso a la aplicación
+
+El antiguo PIN local se ha retirado. Los viajes compartidos mantienen la autenticación de Supabase y los permisos de acceso. Los viajes locales siguen disponibles en el dispositivo; al arrancar se elimina únicamente la antigua preferencia `tt-pin`.

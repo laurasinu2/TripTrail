@@ -477,3 +477,21 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
  .workspace-point-menu>.workspace-button{min-height:44px}
 }
 @media print{.workspace-edge,.workspace-point-menu{display:none!important}}
+
+
+/* Emoji selection and map markers with independent corner badges. */
+.stop-emoji-picker{margin:0 0 12px;border:1px solid var(--control-line);border-radius:11px;background:var(--surface-2);padding:0 10px}
+.stop-emoji-picker>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;font-weight:700;cursor:pointer;list-style:none}
+.stop-emoji-picker>summary::-webkit-details-marker{display:none}
+.stop-emoji-picker>summary:focus-visible{outline:2px solid var(--accent-text);outline-offset:3px}
+#s-emoji-preview{font-size:1.55rem;line-height:1.3}
+.stop-emoji-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(42px,1fr));gap:5px;padding:4px 0 10px}
+.stop-emoji-grid .mini-btn{padding:0;min-height:42px;font-size:1.35rem;display:grid;place-items:center;border:1px solid var(--line);background:var(--surface)}
+.stop-emoji-grid .stop-emoji-auto{grid-column:span 2;font-size:.78rem}
+.stop-emoji-grid [aria-pressed=true]{border:2px solid var(--accent-text);background:color-mix(in srgb,var(--brand) 17%,var(--surface))}
+.map-pin,.suggestion-pin{position:relative;width:38px;height:38px;transform:none;border-radius:50%;display:grid;place-items:center;overflow:visible}
+.map-pin:not(.account-pin){background:var(--surface);border-color:var(--brand)}
+.map-pin .stop-marker-emoji,.suggestion-pin .stop-marker-emoji{transform:none;font-size:23px;font-weight:400;line-height:1;color:var(--text);font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
+.map-pin .stop-marker-badge,.suggestion-pin .stop-marker-badge{position:absolute;top:-6px;right:-6px;transform:none;display:grid;place-items:center;min-width:18px;height:18px;padding:0 2px;border-radius:999px;border:1px solid var(--surface);background:var(--text);color:var(--bg);font-size:10px;font-weight:900;line-height:1;box-shadow:0 1px 5px #0005}
+.suggestion-pin .stop-marker-badge{border:2px solid var(--author-color);background:var(--surface);color:var(--text)}
+@media(pointer:coarse){.stop-emoji-grid{grid-template-columns:repeat(auto-fit,minmax(44px,1fr))}.stop-emoji-grid .mini-btn{min-height:44px}}

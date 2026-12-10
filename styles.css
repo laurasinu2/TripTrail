@@ -593,3 +593,9 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 .packing-selection-title{font-size:.98rem;font-weight:750;color:var(--text)}
 .packing-reorg-total{font-weight:700;color:var(--accent-text);padding:8px 0}
 .packing-select-all{border-bottom:1px solid var(--line);font-size:.8rem;margin-bottom:3px}
+
+
+.packing-scope{display:inline-flex;align-items:center;margin:2px 3px;padding:2px 6px;border-radius:20px;border:1px solid var(--control-line);font-size:.67rem;font-weight:650;line-height:1.4;white-space:nowrap;vertical-align:middle}
+.packing-scope-shared{color:var(--muted)}
+.packing-scope-car{color:var(--accent-text);border-color:var(--accent-text)}
+.packing-container-heading .packing-scope{margin-left:0}

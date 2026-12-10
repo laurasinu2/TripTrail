@@ -1,14 +1,14 @@
 // Pending routes are a private preview; approvals remain the only way to change the itinerary.
 const proposalPlans=new Map(),proposalRequests=new Map();
-function proposalPlanKey(t=state.trip){return JSON.stringify({actor:account.user?.id,trip:t.id,route:routeSignature(t),stops:t.stops.map(s=>[s.id,s.date,s.time,s.arrivalAnchor,s.departureAnchor,s.dayAnchor,s.timeAnchor,s.isDeparture,s.insertAfter]),proposals:pendingSuggestions().map(s=>[s.id,s.stop])})}
+function proposalPlanKey(t=state.trip){return JSON.stringify({actor:account.user?.id,trip:t.id,route:routeSignature(t),stops:t.stops.map(s=>[s.id,s.date,s.time,s.arrivalAnchor,s.departureAnchor,s.dayAnchor,s.timeAnchor,s.isDeparture,s.insertAfter]),proposals:scheduledSuggestions().map(s=>[s.id,s.stop])})}
 function proposalPlanSlot(t=state.trip){return account.user?.id+'|'+t.id}
 function proposalView(t=state.trip){const plan=proposalPlans.get(proposalPlanSlot(t));return plan?.key===proposalPlanKey(t)?plan.trip:null}
 function proposalStops(t=state.trip){
- const pending=pendingSuggestions().map(s=>({...structuredClone(s.stop),id:s.id,proposalId:s.id,createdBy:s.created_by}));
+ const pending=scheduledSuggestions().map(s=>({...structuredClone(s.stop),id:s.id,proposalId:s.id,createdBy:s.created_by}));
  return automaticStopOrder([...structuredClone(t.stops),...pending]);
 }
 async function calculateProposalPreview(t=state.trip){
- if(!pendingSuggestions().length)return null;
+ if(!scheduledSuggestions().length)return null;
  const key=proposalPlanKey(t),slot=proposalPlanSlot(t),existing=proposalView(t);if(existing)return existing;if(proposalRequests.has(key))return proposalRequests.get(key);
  const task=(async()=>{
   const virtual={...structuredClone(t),stops:proposalStops(t),stopOrder:'automatic',timelineVersion:2},previous=proposalPlans.get(slot)?.trip;
@@ -22,7 +22,7 @@ async function calculateProposalPreview(t=state.trip){
 }
 const mapWithoutProposalRoads=initMap;
 initMap=async function(){
- const element=$('#map');await mapWithoutProposalRoads();if(!element?.isConnected||$('#map')!==element||!state.map||!pendingSuggestions().length)return;
+ const element=$('#map');await mapWithoutProposalRoads();if(!element?.isConnected||$('#map')!==element||!state.map||!scheduledSuggestions().length)return;
  const tripId=state.trip.id,map=state.map;
  try{
   const preview=await calculateProposalPreview();if(!preview||!element.isConnected||$('#map')!==element||state.map!==map||state.trip?.id!==tripId)return;
@@ -37,7 +37,7 @@ initMap=async function(){
  }catch(error){const status=$('#proposal-route-status');if(status&&element.isConnected)status.textContent='No se pudo calcular la propuesta: '+error.message}
 };
 const panelWithoutProposalStatus=routePanel;
-routePanel=function(){const html=panelWithoutProposalStatus();return pendingSuggestions().length?html.replace('<div id="routeStops">','<p id="proposal-route-status" class="small muted">Calculando trayectos propuestos y horarios...</p><div id="routeStops">'):html};
+routePanel=function(){const html=panelWithoutProposalStatus();return scheduledSuggestions().length?html.replace('<div id="routeStops">','<p id="proposal-route-status" class="small muted">Calculando trayectos propuestos y horarios...</p><div id="routeStops">'):html};
 const cardWithoutPreviewLeg=stopCard;
 stopCard=function(stop){let html=cardWithoutPreviewLeg(stop);if(stop._preview&&stop._previewLeg)html=html.replace(/<span class="leg-distance">[^<]*<\/span>/,`<span class="leg-distance">${num(stop._previewLeg.distanceKm)} km desde ${esc(stop._previewPrevious)} ? ${fmtDuration(stop._previewLeg.durationSec)} ? propuesta ORS</span>`);return html};
 const resetWithoutProposalPlans=resetAccount;

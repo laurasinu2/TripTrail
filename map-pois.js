@@ -1,14 +1,17 @@
-// Optional OSM places: explicit, bounded viewport requests, never automatic background downloads.
+// Static OpenStreetMap vector tiles, shared by every enabled filter.
 const poiCategories={
- parking:{label:'Parkings',emoji:'🅿️',type:'Parking',filters:['["amenity"="parking"]']},
- peaks:{label:'Picos',emoji:'🏔️',type:'Mirador',filters:['["natural"="peak"]']},
- ski:{label:'Esquí',emoji:'🎿',type:'Actividad',filters:['["piste:type"~"^(downhill|nordic)$"]','["landuse"="winter_sports"]["name"]']},
- towns:{label:'Pueblos',emoji:'🏘️',type:'Turismo',filters:['["place"~"^(town|village|hamlet)$"]["name"]']},
- supermarkets:{label:'Supermercados',emoji:'🛒',type:'Supermercado',filters:['["shop"="supermarket"]']},
- fuel:{label:'Gasolineras',emoji:'⛽',type:'Gasolinera',filters:['["amenity"="fuel"]']},
- viewpoints:{label:'Miradores',emoji:'📸',type:'Mirador',filters:['["tourism"="viewpoint"]']}
+ parking:{label:'Parkings',emoji:'🅿️',type:'Parking',color:'#1769d2'},
+ peaks:{label:'Picos',emoji:'🏔️',type:'Mirador',color:'#73503a'},
+ ski:{label:'Esquí y remontes',emoji:'🎿',type:'Actividad',color:'#087ca7'},
+ towns:{label:'Pueblos',emoji:'🏘️',type:'Turismo',color:'#8555bb'},
+ supermarkets:{label:'Supermercados',emoji:'🛒',type:'Supermercado',color:'#118342'},
+ fuel:{label:'Gasolineras',emoji:'⛽',type:'Gasolinera',color:'#cb6409'},
+ viewpoints:{label:'Miradores',emoji:'📸',type:'Mirador',color:'#ce3974'}
 };
-const poiState={trip:null,selected:new Set(),places:[],loaded:false,map:null,layer:null,controller:null,lastRequest:0,blockedUntil:0,cache:new Map(),status:null};
+const POI_MIN_ZOOM=8;
+const POI_TILEJSON='https://tiles.openfreemap.org/planet/latest';
+const POI_PLUGIN='https://cdn.jsdelivr.net/npm/leaflet.vectorgrid@1.3.0/dist/Leaflet.VectorGrid.bundled.js';
+const poiState={trip:null,selected:new Set(),map:null,layer:null,status:null,sequence:0,metadata:null,plugin:null,zoomHandler:null};
 function validMapPoint(p){return p?.lat!=null&&p?.lng!=null&&Number.isFinite(Number(p.lat))&&Number.isFinite(Number(p.lng))&&Math.abs(Number(p.lat))<=90&&Math.abs(Number(p.lng))<=180}
 function externalNavigationUrls(point){
  if(!validMapPoint(point))return null;
@@ -91,86 +94,124 @@ workspacePointContent=function(map,point,place=null){
  if(place){draft.type=place.type;draft.emoji=place.emoji}
  return appendPointNavigation(menu,draft);
 };
-// Zoom is a display scale, not a search radius. Bound the data query independently.
-const POI_MIN_ZOOM=8,POI_MAX_RADIUS=40000;
-function poiArea(map){
- if(!map?.getCenter||map.getZoom()<POI_MIN_ZOOM)return null;
- const p=map.getCenter();
- if(!validMapPoint(p))return null;
- const radius=Math.max(1500,Math.round(POI_MAX_RADIUS/Math.pow(2,Math.max(0,map.getZoom()-POI_MIN_ZOOM))));
- return {lat:Number(Number(p.lat).toFixed(3)),lng:Number(Number(p.lng).toFixed(3)),radius};
+
+function poiCategoryFor(layer,p={}){
+ const cls=p.class,sub=p.subclass;
+ if(layer==='mountain_peak')return 'peaks';
+ if(layer==='place')return ['town','village','hamlet'].includes(cls)?'towns':null;
+ if(layer!=='poi')return null;
+ if(sub==='parking'||cls==='parking')return 'parking';
+ if(sub==='supermarket'||cls==='supermarket')return 'supermarkets';
+ if(sub==='fuel'||cls==='fuel'&&sub!=='charging_station')return 'fuel';
+ if(sub==='viewpoint'||cls==='viewpoint')return 'viewpoints';
+ if(cls==='aerialway'||sub==='winter_sports'||cls==='winter_sports'||sub==='ski_resort'||sub==='skiing')return 'ski';
+ return null;
 }
-function poiQuery(area,selected){
- if(!validMapPoint(area)||!Number.isInteger(area.radius)||area.radius<1500||area.radius>POI_MAX_RADIUS)throw new Error('Zona no válida');
- const keys=[...new Set(selected)].filter(k=>Object.hasOwn(poiCategories,k)).sort();
- if(!keys.length)throw new Error('Selecciona una categoría');
- const filter='(around:'+area.radius+','+Number(area.lat)+','+Number(area.lng)+')';
- return '[out:json][timeout:25][maxsize:33554432];'+keys.map(k=>'('+poiCategories[k].filters.map(f=>'nwr'+f+filter+';').join('')+');out center 20;').join('');
+function poiFeatureVisible(category,p,zoom,selected){
+ if(!category||!selected.has(category)||zoom<POI_MIN_ZOOM)return false;
+ // At wider views the source already generalizes features; additionally limit low-ranked towns/peaks.
+ if(category==='towns'&&zoom<10&&p.class==='hamlet')return false;
+ if(category==='peaks'&&zoom<11&&Number(p.rank)>8)return false;
+ return true;
 }
-function poiKinds(tags={}){
- return [tags.amenity==='parking'?'parking':null,tags.natural==='peak'?'peaks':null,['downhill','nordic'].includes(tags['piste:type'])||tags.landuse==='winter_sports'?'ski':null,['town','village','hamlet'].includes(tags.place)?'towns':null,tags.shop==='supermarket'?'supermarkets':null,tags.amenity==='fuel'?'fuel':null,tags.tourism==='viewpoint'?'viewpoints':null].filter(Boolean);
+function poiStyle(layer,p,zoom,selected){
+ const category=poiCategoryFor(layer,p);
+ if(!poiFeatureVisible(category,p,zoom,selected))return [];
+ const color=poiCategories[category].color;
+ return {radius:zoom>=14?7:5,weight:1.6,color:'#fff',fill:true,fillColor:color,fillOpacity:0.94,opacity:1,bubblingMouseEvents:false,poiCategory:category};
 }
-function parsePoiResponse(data,selected){
- const seen=new Set(),counts={},out=[];
- for(const item of Array.isArray(data?.elements)?data.elements:[]){
-  const id=item.type+'/'+item.id;
-  if(seen.has(id)||!['node','way','relation'].includes(item.type)||!Number.isSafeInteger(item.id))continue;
-  const kinds=poiKinds(item.tags).filter(k=>selected.includes(k)&&(counts[k]||0)<20);
-  const point={lat:item.lat??item.center?.lat,lng:item.lon??item.center?.lon};
-  if(!kinds.length||!validMapPoint(point))continue;
-  const k=kinds[0],cat=poiCategories[k];seen.add(id);counts[k]=(counts[k]||0)+1;
-  out.push({...point,lat:Number(point.lat),lng:Number(point.lng),name:String(item.tags?.name||item.tags?.brand||cat.label).slice(0,160),display_name:String(item.tags?.name||item.tags?.brand||cat.label).slice(0,160),type:cat.type,emoji:cat.emoji,category:k,osm_id:String(item.id),osm_type:item.type,approximate:item.type!=='node'});
- }
- return out;
+function poiTileConfig(metadata){
+ const tiles=metadata?.tiles;
+ if(!Array.isArray(tiles)||typeof tiles[0]!=='string'||!/^https:\/\/[^/]+\/.*\{z\}.*\{x\}.*\{y\}/.test(tiles[0]))throw new Error('El proveedor no devolvió una URL de teselas válida.');
+ const known=['aeroway','boundary','building','housenumber','landcover','landuse','mountain_peak','park','place','poi','transportation','transportation_name','water','water_name','waterway'];
+ const layers=[...new Set([...known,...(metadata.vector_layers||[]).map(l=>l.id).filter(id=>typeof id==='string')])];
+ const maxNativeZoom=Number.isInteger(metadata.maxzoom)?Math.max(8,Math.min(16,metadata.maxzoom)):14;
+ return {url:tiles[0],layers,maxNativeZoom,tms:metadata.scheme==='tms'};
 }
 function poiStatus(message){if(poiState.status?.isConnected)poiState.status.textContent=message}
-function drawPoiLayer(){
- const map=state.map;if(!map||typeof L==='undefined'||!map._container?.isConnected)return;
- if(poiState.map!==map){poiState.map=map;poiState.layer=L.layerGroup().addTo(map)}
- poiState.layer.clearLayers();
- for(const p of poiState.places){
-  if(!poiState.selected.has(p.category))continue;
-  const icon=L.divIcon({className:'poi-marker-wrapper',html:'<span class="poi-marker">'+esc(p.emoji)+'</span>',iconSize:[28,28],iconAnchor:[14,14]});
-  const marker=L.marker([p.lat,p.lng],{icon,title:p.name,zIndexOffset:-500,bubblingMouseEvents:false}).addTo(poiState.layer);
-  marker.bindPopup(()=>{
-   const menu=workspacePointContent(map,p,p);
-   if(p.approximate&&menu){const note=document.createElement('small');note.textContent='Punto central aproximado; comprueba el acceso por carretera.';menu.append(note)}
-   return menu;
-  },{maxWidth:250});
- }
+function describePoiZoom(map){
+ if(!poiState.selected.size)return 'Capas desactivadas.';
+ if(!map||map.getZoom()<POI_MIN_ZOOM)return 'Acerca el mapa hasta zoom 8.';
+ if(map.getZoom()<13)return 'Capas activas. Los pueblos y picos aparecen antes; acerca el mapa para ver comercios y parkings.';
+ return 'Capas activas · datos de la zona visible.';
 }
-async function loadVisiblePois(button){
+function loadPoiPlugin(){
+ if(window.L?.vectorGrid?.protobuf)return Promise.resolve();
+ if(poiState.plugin)return poiState.plugin;
+ poiState.plugin=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');script.src=POI_PLUGIN;script.async=true;script.crossOrigin='anonymous';
+  const timer=setTimeout(()=>{script.remove();reject(new Error('No se pudo cargar el lector de mapas vectoriales.'))},20000);
+  script.onload=()=>{clearTimeout(timer);window.L?.vectorGrid?.protobuf?resolve():reject(new Error('El lector vectorial no está disponible.'))};
+  script.onerror=()=>{clearTimeout(timer);script.remove();reject(new Error('No se pudo cargar el lector de mapas vectoriales.'))};
+  document.head.append(script);
+ }).catch(error=>{poiState.plugin=null;throw error});
+ return poiState.plugin;
+}
+function loadPoiMetadata(){
+ if(poiState.metadata)return poiState.metadata;
+ poiState.metadata=(async()=>{
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+  try{
+   const response=await fetch(POI_TILEJSON,{credentials:'omit',signal:controller.signal});
+   if(!response.ok)throw new Error('OpenFreeMap no disponible ('+response.status+').');
+   return poiTileConfig(await response.json());
+  }finally{clearTimeout(timer)}
+ })().catch(error=>{poiState.metadata=null;throw error});
+ return poiState.metadata;
+}
+function detachPoiLayer(){
+ poiState.sequence++;
+ const map=poiState.map,layer=poiState.layer;
+ if(map&&poiState.zoomHandler)map.off('zoomend',poiState.zoomHandler);
+ if(map&&layer)try{if(map.hasLayer(layer))map.removeLayer(layer)}catch{}
+ poiState.map=null;poiState.layer=null;poiState.zoomHandler=null;
+}
+function vectorPoiPopup(map,event){
+ if(state.map!==map||!event?.latlng||!event.layer)return;
+ const props=event.layer.properties||{},category=event.layer.options?.poiCategory||['poi','place','mountain_peak'].map(layer=>poiCategoryFor(layer,props)).find(k=>k&&poiState.selected.has(k));
+ // Every visible symbol is styled with its category. Unknown properties must not invent a destination type.
+ if(!category||!poiState.selected.has(category)||!validMapPoint(event.latlng))return;
+ const cat=poiCategories[category],name=String(props.name||props['name:es']||props.name_en||cat.label).slice(0,160);
+ const point={lat:event.latlng.lat,lng:event.latlng.lng,name,display_name:name,type:cat.type,emoji:cat.emoji};
+ if(event.originalEvent){L.DomEvent.stopPropagation(event.originalEvent);event.originalEvent._stopped=true}
+ const menu=workspacePointContent(map,point,point);
+ if(menu)L.popup({maxWidth:250}).setLatLng(event.latlng).setContent(menu).openOn(map);
+}
+async function syncPoiLayer(){
  const map=state.map,trip=state.trip?.id;
- if(!map)return poiStatus('El mapa todavía no está disponible.');
- const area=poiArea(map);
- if(!area)return poiStatus('Acerca el mapa hasta zoom 8 o superior.');
- const selected=[...poiState.selected].sort();if(!selected.length)return poiStatus('Selecciona al menos una categoría.');
- const key=JSON.stringify([area,selected]),cached=poiState.cache.get(key),now=Date.now();
- if(cached&&now-cached.time<600000){poiState.places=cached.places;poiState.loaded=true;drawPoiLayer();return poiStatus(cached.places.length+' lugares · zona guardada')}
- if(now<poiState.blockedUntil)return poiStatus(poiState.blockedUntil===Infinity?'Overpass ha denegado la consulta; no se reintentará en esta sesión.':'Servicio temporalmente limitado. Vuelve a intentarlo más tarde.');
- if(now-poiState.lastRequest<20000||poiState.controller)return poiStatus('Espera unos segundos antes de consultar otra zona.');
- const controller=new AbortController();poiState.controller=controller;poiState.lastRequest=now;button.disabled=true;poiStatus('Buscando en un radio de '+(area.radius/1000)+' km…');
- const timeout=setTimeout(()=>controller.abort(),35000);
+ if(!poiState.selected.size){detachPoiLayer();poiStatus('Capas desactivadas.');return}
+ if(!map||!map._container?.isConnected){poiStatus('Capas seleccionadas. Cargando mapa…');return}
+ if(poiState.map===map&&poiState.layer){poiState.layer.redraw();poiStatus(describePoiZoom(map));return}
+ detachPoiLayer();
+ const sequence=poiState.sequence;
+ poiStatus('Cargando capas del mapa…');
  try{
-  const url='https://overpass-api.de/api/interpreter?'+new URLSearchParams({data:poiQuery(area,selected)});
-  const response=await fetch(url,{method:'GET',credentials:'omit',referrerPolicy:'strict-origin-when-cross-origin',signal:controller.signal});
-  if(!response.ok){
-   if([403,406,429,503,504].includes(response.status)){
-    const retry=Number(response.headers.get('Retry-After'));poiState.blockedUntil=[403,406].includes(response.status)?Infinity:Date.now()+Math.max(120000,Number.isFinite(retry)?retry*1000:0);
-   }
-   throw new Error('Overpass ('+response.status+'): '+(response.status===400?'consulta rechazada':response.status===429?'límite de peticiones':response.status===403||response.status===406?'acceso denegado':'servicio no disponible')+'.');
-  }
-  const data=await response.json();if(data.remark)throw new Error('Overpass no completó la búsqueda. Selecciona menos capas o acerca el mapa.');
-  if(controller.signal.aborted||state.trip?.id!==trip||poiState.controller!==controller)return;
-  const places=parsePoiResponse(data,selected);
-  poiState.cache.set(key,{time:Date.now(),places});while(poiState.cache.size>12)poiState.cache.delete(poiState.cache.keys().next().value);
-  poiState.places=places;poiState.loaded=true;drawPoiLayer();poiStatus(places.length?places.length+' lugares · radio '+(area.radius/1000)+' km · hasta 20 por categoría':'No se encontraron lugares de las categorías seleccionadas en este radio.');
- }catch(error){if(poiState.controller===controller)poiStatus(controller.signal.aborted?'Consulta cancelada o demasiado lenta.':error instanceof TypeError?'No se pudo conectar con Overpass. Comprueba la red o los bloqueos del navegador.':error.message)}
- finally{clearTimeout(timeout);if(poiState.controller===controller)poiState.controller=null;button.disabled=false}
+  const [,config]=await Promise.all([loadPoiPlugin(),loadPoiMetadata()]);
+  if(sequence!==poiState.sequence||state.map!==map||state.trip?.id!==trip||!poiState.selected.size||!map._container?.isConnected)return;
+  const styles=Object.fromEntries(config.layers.map(id=>[id,[]]));
+  for(const id of ['poi','place','mountain_peak'])styles[id]=(p,zoom)=>poiStyle(id,p,zoom,poiState.selected);
+  // One grid and one tile dataset for all selected categories, not a separate query for each filter.
+  const layer=L.vectorGrid.protobuf(config.url,{
+   vectorTileLayerStyles:styles,rendererFactory:L.canvas.tile,interactive:true,bubblingMouseEvents:false,
+   minZoom:POI_MIN_ZOOM,maxNativeZoom:config.maxNativeZoom,maxZoom:19,tms:config.tms,
+   updateWhenIdle:true,updateWhenZooming:false,keepBuffer:1,zIndex:5,
+   attribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+  });
+  let hadError=false;
+  layer.on('click',event=>vectorPoiPopup(map,event));
+  layer.on('loading',()=>{hadError=false;poiStatus('Cargando datos de la zona visible…')});
+  layer.on('tileerror',()=>{hadError=true;poiStatus('No se pudo cargar alguna tesela. Comprueba la conexión o el bloqueador del navegador.')});
+  layer.on('load',()=>{if(!hadError)poiStatus(describePoiZoom(map))});
+  poiState.map=map;poiState.layer=layer;
+  poiState.zoomHandler=()=>poiStatus(describePoiZoom(map));
+  map.on('zoomend',poiState.zoomHandler);
+  layer.addTo(map);
+  poiStatus(describePoiZoom(map));
+ }catch(error){if(sequence===poiState.sequence)poiStatus(error?.message||'No se pudieron cargar las capas.')}
 }
 function setupPoiFilters(){
  const tools=document.querySelector('.map-tools');if(!tools||tools.querySelector('.poi-filter'))return;
- const trip=state.trip?.id;if(poiState.trip!==trip){poiState.controller?.abort();poiState.controller=null;poiState.trip=trip;poiState.selected.clear();poiState.places=[];poiState.loaded=false;poiState.layer=null;poiState.map=null}
+ const trip=state.trip?.id;if(poiState.trip!==trip){detachPoiLayer();poiState.trip=trip;poiState.selected.clear()}
  const details=document.createElement('details');details.className='poi-filter';
  const summary=document.createElement('summary');summary.className='poi-layer-button';summary.title='Capas del mapa';summary.setAttribute('aria-label','Capas del mapa');
  summary.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8l10-5Z"/><path d="m2 12 10 5 10-5M2 16l10 5 10-5"/></svg><span class="poi-layer-count" hidden></span>';
@@ -181,19 +222,19 @@ function setupPoiFilters(){
  for(const [key,cat] of Object.entries(poiCategories)){
   const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=poiState.selected.has(key);
   label.append(input,document.createTextNode(cat.emoji+' '+cat.label));grid.append(label);
-  input.onchange=()=>{if(input.checked)poiState.selected.add(key);else poiState.selected.delete(key);updateCount();drawPoiLayer();poiStatus('Pulsa Cargar zona para actualizar los lugares.')};
+  input.onchange=()=>{if(input.checked)poiState.selected.add(key);else poiState.selected.delete(key);updateCount();syncPoiLayer()};
  }
- const load=routeWorkspaceButton('Cargar zona','poi-load'),clear=routeWorkspaceButton('Ocultar todo','poi-clear');
- load.onclick=()=>loadVisiblePois(load);clear.onclick=()=>{poiState.controller?.abort();poiState.selected.clear();poiState.places=[];poiState.loaded=false;for(const input of grid.querySelectorAll('input'))input.checked=false;updateCount();drawPoiLayer();poiStatus('Capas desactivadas.')};
+ const clear=routeWorkspaceButton('Ocultar todo','poi-clear');
+ clear.onclick=()=>{poiState.selected.clear();for(const input of grid.querySelectorAll('input'))input.checked=false;updateCount();syncPoiLayer()};
  const status=document.createElement('p');status.className='small muted';status.setAttribute('aria-live','polite');poiState.status=status;
- const hint=document.createElement('p');hint.className='small muted';hint.textContent='Disponible desde zoom 8. Busca alrededor del centro del mapa (hasta 40 km según el zoom). No se consulta al moverlo.';
- const attribution=document.createElement('a');attribution.href='https://www.openstreetmap.org/copyright';attribution.target='_blank';attribution.rel='noopener noreferrer';attribution.textContent='© OpenStreetMap contributors · Overpass';
- const buttons=document.createElement('div');buttons.className='row wrap';buttons.append(load,clear);
- updateCount();status.textContent=poiState.loaded?'Última zona cargada.':'Capas desactivadas.';
+ const hint=document.createElement('p');hint.className='small muted';hint.textContent='Activa una capa y sus puntos aparecen automáticamente. Los detalles pequeños se muestran al acercar el mapa.';
+ const attribution=document.createElement('a');attribution.href='https://www.openstreetmap.org/copyright';attribution.target='_blank';attribution.rel='noopener noreferrer';attribution.textContent='OpenFreeMap · © OpenMapTiles · OpenStreetMap';
+ const buttons=document.createElement('div');buttons.className='row wrap';buttons.append(clear);
+ updateCount();status.textContent=describePoiZoom(state.map);
  body.append(grid,hint,buttons,status,attribution);details.append(summary,body);tools.prepend(details);
  details.addEventListener('toggle',()=>{if(details.open)for(const other of tools.querySelectorAll('details'))if(other!==details)other.open=false});
 }
 const renderBeforePoi=render;
-render=function(){const result=renderBeforePoi();if(state.trip&&state.tab==='ruta')setupPoiFilters();return result};
+render=function(){detachPoiLayer();const result=renderBeforePoi();if(state.trip&&state.tab==='ruta')setupPoiFilters();return result};
 const initBeforePoi=initMap;
-initMap=async function(){const element=$('#map');await initBeforePoi();if(element?.isConnected&&state.map?._container===element&&poiState.loaded)drawPoiLayer()};
+initMap=async function(){const element=$('#map');await initBeforePoi();if(element?.isConnected&&state.map?._container===element&&poiState.selected.size)await syncPoiLayer()};

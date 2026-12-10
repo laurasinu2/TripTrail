@@ -106,6 +106,7 @@ async function openCarManager(){
 }
 function selectedSuggestionCars(s){
   if(!tripCars.targets.has(s.id))tripCars.targets.set(s.id,new Set([s.trip_id]));
+  const valid=new Set(groupCars(s.trip_id).map(c=>c.trip_id));for(const id of tripCars.targets.get(s.id))if(!valid.has(id))tripCars.targets.get(s.id).delete(id);
   return tripCars.targets.get(s.id);
 }
 function suggestionCarChoices(s){

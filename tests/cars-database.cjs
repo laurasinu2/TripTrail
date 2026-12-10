@@ -43,6 +43,10 @@ const root='00000000-0000-4000-8000-000000000010',blue='00000000-0000-4000-8000-
  await as(admin,()=>db.query('select public.tt_create_trip($1,$2,$3)',[foreign,{...data,name:'Other'},[]]));
  await assert.rejects(as(admin,()=>db.query('select public.tt_review_stop_cars($1,true,$2)',[suggestion,[root,foreign]])));
  assert.equal((await as(member,()=>db.query('select status from public.tt_suggestions where id=$1',[suggestion]))).rows[0].status,'pending');
+ const undated=(await as(member,()=>db.query('insert into public.tt_suggestions(trip_id,stop,reason,estimated_cost) values($1,$2,$3,0) returning id',[blue,{name:'Undated',lat:41,lng:1,date:''},'Idea']))).rows[0].id;
+ await assert.rejects(as(admin,()=>db.query('select public.tt_review_stop_cars($1,true,$2)',[undated,[root,red]])),/Assign a day/);
+ assert.equal((await as(admin,()=>db.query('select status from public.tt_suggestions where id=$1',[undated]))).rows[0].status,'pending');
+ await as(admin,()=>db.query('select public.tt_review_stop_cars($1,false,$2)',[undated,[]]));
  await as(admin,()=>db.query('select public.tt_review_stop_cars($1,true,$2)',[suggestion,[root,red,red]]));
  let views=(await as(admin,()=>db.query('select id,data from public.tt_trips'))).rows;
  assert.equal(views.find(r=>r.id===root).data.stops.length,2);assert.equal(views.find(r=>r.id===red).data.stops.length,2);assert.equal(views.find(r=>r.id===blue).data.stops.length,1);

@@ -53,6 +53,8 @@ h.account.client={from(table){return {select(){let data=visible(table);const que
  const memberSelect=$('[data-person-car="m"]');memberSelect.querySelectorAll('option').forEach(option=>option.removeAttribute('selected'));memberSelect.querySelector('option[value="'+red+'"]').setAttribute('selected','');memberSelect.onchange();
  await $('[data-modal-action="save"]').onclick();assert.deepEqual(alerts,[]);
  assert.equal(calls.at(-1).name,'tt_save_trip_cars');assert.equal(calls.at(-1).args.assignments.find(a=>a.person_id==='m').car_id,red);assert.equal(calls.at(-1).args.cars.length,4);
+ h.state.trip=structuredClone(h.state.trips.find(t=>t.id===root));h.state.tab='ruta';h.render();assert.ok($('[data-suggestion="proposal"]'));
+ h.state.trip=structuredClone(h.state.trips.find(t=>t.id===red));h.render();assert.ok($('[data-suggestion="proposal"]'));
  h.state.trip=structuredClone(h.state.trips.find(t=>t.id===blue));h.state.tab='ruta';h.render();
  assert.ok($('.suggestion-car-choices'));assert.equal($$('.car-chip').length,5);
  const all=$('[data-act="toggle-suggestion-car"][data-car="all"]');await all.onclick({currentTarget:all});

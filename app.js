@@ -52,7 +52,7 @@ document.documentElement.dataset.theme=prefs.theme;
 function blankTrip(name='Nuevo viaje'){
   return {id:uid(),name,startDate:'',endDate:'',notes:'',currency:'EUR',budget:0,createdAt:Date.now(),updatedAt:Date.now(),
     car:{name:'Mi coche',fuel:'Gasolina',consumption:6.5,fuelPrice:1.65,tank:50},
-    people:[{id:uid(),name:'Yo',share:100}], packingItems:[], stops:[], expenses:[], settlements:[], budgetByCategory:{}, attachmentIds:[]};
+    people:[{id:uid(),name:'Yo',share:100}], packingItems:[], packingContainers:[], stops:[], expenses:[], settlements:[], budgetByCategory:{}, attachmentIds:[]};
 }
 async function saveTrip(){if(!state.trip)return;sortStopsBySchedule(state.trip);state.trip.updatedAt=Date.now();await idbPut('trips',state.trip);const i=state.trips.findIndex(t=>t.id===state.trip.id);if(i>=0)state.trips[i]=structuredClone(state.trip);else state.trips.push(structuredClone(state.trip));}
 

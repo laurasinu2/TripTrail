@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const s=fs.readFileSync('packing-items.js','utf8');
+const read=s.slice(s.indexOf('function packingContainerId('),s.indexOf('function packingCanEditContainer(')),edit=s.slice(s.indexOf('function applyPackingEdit('),s.indexOf('async function editPacking('));
+const h=new Function('const packingItems=t=>t.packingItems||[];'+read+edit+';return {packingContainers,packingForStop,packingContainerId,applyPackingEdit}')();
+let t={stops:[{id:'a',name:'Hike'},{id:'b',name:'Ski'}],packingItems:[{id:'old',title:'Boots',packed:true,stopId:'a',stopName:'Hike',createdBy:'alice'}]};
+const apply=(action,input,actor='alice',admin=true)=>{t={...t,...h.applyPackingEdit(t,action,input,actor,admin)}};
+assert.equal(h.packingContainers(t)[0].name,'Hike');
+apply('container-create',{id:'bag',name:'Bag'});apply('item-edit',{id:'old',title:'Boots',containerId:'bag'});
+apply('stop-items',{stopId:'b',selectedIds:['old'],items:[{id:'water',title:'Water'}],containerId:'bag'});
+assert.equal(t.packingItems.length,2);assert.equal(h.packingForStop('a',t).length,1);assert.equal(h.packingForStop('b',t).length,2);
+apply('stop-items',{stopId:'a',selectedIds:[],items:[]});assert.equal(h.packingForStop('a',t).length,0);assert.equal(h.packingForStop('b',t).length,2);
+assert.throws(()=>apply('item-edit',{id:'old',title:'Forged'},'bob',false));
+apply('container-remove',{id:'bag'});assert.equal(t.packingItems.length,2);assert.equal(h.packingForStop('b',t).length,2);assert.equal(h.packingContainerId(t.packingItems[0]),null);assert.equal(t.packingItems[0].packed,true);
+assert.ok(fs.readFileSync('map-pois.js','utf8').includes('openStopPackingView(stop.id)'));
+console.log('PASS: packing migration, reuse, unlinking, permissions and safe container deletion');

@@ -2,11 +2,100 @@
 function packingItems(t=state.trip){return Array.isArray(t?.packingItems)?t.packingItems:[]}
 function packingIcon(){return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M6 6h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><path d="M8 11h8v6H8zM8 6v3m8-3v3"/></svg>'}
 function packingCanRemove(item){return isTripAdmin()||item.createdBy===account.user?.id}
-function packingPanel(){
- const items=packingItems(),done=items.filter(i=>i.packed).length,groups=new Map();
- for(const item of items){const key=item.stopId||'';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item)}
- return `<section class="card card-pad packing-panel"><div class="section-title"><div><h2>Equipaje</h2><p>${esc(state.trip.car?.name||'Mi coche')} \u00b7 ${done} de ${items.length} preparados</p></div><button class="btn primary" data-act="add-packing" aria-label="A\u00f1adir objetos">+ A\u00f1adir</button></div>${items.length?`<div class="progress packing-progress"><span style="width:${done/items.length*100}%"></span></div>${[...groups].map(([id,rows])=>`<section class="packing-group"><div class="packing-group-heading"><h3>${esc(id?state.trip.stops.find(s=>s.id===id)?.name||rows[0].stopName||'Actividad':'Equipaje general')}</h3><span class="small muted">${rows.filter(i=>i.packed).length}/${rows.length}</span></div><div class="list">${rows.map(item=>`<div class="packing-row ${item.packed?'is-packed':''}"><label><input type="checkbox" data-packing-check="${esc(item.id)}" ${item.packed?'checked':''}><span>${esc(item.title)}</span></label>${packingCanRemove(item)?`<button class="mini-btn" data-act="remove-packing" data-id="${esc(item.id)}" aria-label="Quitar ${esc(item.title)}" title="Quitar objeto">&times;</button>`:''}</div>`).join('')}</div></section>`).join('')}`:'<div class="empty"><strong>Todo listo para preparar el viaje</strong>A\u00f1ade lo que necesitas llevar o usa el icono de mochila de una parada para preparar esa actividad.</div>'}</section>`;
+// Objects are stored once; activity associations are separate from physical containers.
+function packingContainerId(i){return Object.hasOwn(i,'containerId')?i.containerId||null:i.stopId?'activity:'+i.stopId:null}
+function packingStopIds(i){return [...new Set((Array.isArray(i.stopIds)?i.stopIds:i.stopId?[i.stopId]:[]).filter(Boolean))]}
+function packingContainers(t=state.trip){
+ const groups=new Map((t.packingContainers||[]).map(g=>[g.id,g]));
+ for(const i of packingItems(t)){const id=packingContainerId(i);if(id&&!groups.has(id))groups.set(id,{id,name:t.stops.find(s=>s.id===i.stopId)?.name||i.stopName||'Contenedor',legacy:true,createdBy:i.createdBy||null})}
+ return [...groups.values()];
 }
+function packingForStop(id,t=state.trip){return packingItems(t).filter(i=>packingStopIds(i).includes(id))}
+function packingGroups(t=state.trip){return [{id:null,name:'Sin contenedor'},...packingContainers(t)]}
+function packingCanEditContainer(g){return isTripAdmin()||!g.legacy&&g.createdBy===account.user?.id}
+function packingContainerOptions(id=null){return packingGroups().map(g=>'<option value="'+esc(g.id||'')+'" '+(g.id===id?'selected':'')+'>'+esc(g.name)+'</option>').join('')}
+function packingRowsHTML(items){return items.map(i=>'<div class="packing-row '+(i.packed?'is-packed':'')+'"><label><input type="checkbox" data-packing-check="'+esc(i.id)+'" '+(i.packed?'checked':'')+'><span>'+esc(i.title)+'<small class="packing-associations">'+esc(packingStopIds(i).map(id=>state.trip.stops.find(s=>s.id===id)?.name).filter(Boolean).join(' · '))+'</small></span></label>'+(packingCanRemove(i)?'<button class="mini-btn" data-act="edit-packing-item" data-id="'+esc(i.id)+'" title="Editar objeto">✎</button><button class="mini-btn" data-act="remove-packing" data-id="'+esc(i.id)+'" title="Eliminar objeto">&times;</button>':'')+'</div>').join('')}
+function packingPanel(){
+ const items=packingItems(),done=items.filter(i=>i.packed).length;
+ return '<section class="card card-pad packing-panel"><div class="section-title"><div><h2>Equipaje</h2><p>'+esc(state.trip.car?.name||'Mi coche')+' · '+done+' de '+items.length+' preparados</p></div><div class="row wrap"><button class="btn" data-act="new-packing-container">+ Contenedor</button><button class="btn primary" data-act="add-packing">+ Objeto</button></div></div>'+(items.length?'<div class="progress packing-progress"><span style="width:'+done/items.length*100+'%"></span></div>':'')+packingGroups().map(g=>{
+ const rows=items.filter(i=>packingContainerId(i)===g.id);
+ return '<section class="packing-group packing-container"><div class="packing-group-heading"><div><h3>'+esc(g.name)+'</h3><span class="small muted">'+rows.filter(i=>i.packed).length+'/'+rows.length+' preparados</span></div><div class="row wrap"><button class="mini-btn" data-act="add-container-item" data-id="'+esc(g.id||'')+'" title="Añadir objetos">＋</button>'+(g.id&&packingCanEditContainer(g)?'<button class="mini-btn" data-act="edit-packing-container" data-id="'+esc(g.id)+'" title="Editar contenedor">✎</button><button class="mini-btn" data-act="remove-packing-container" data-id="'+esc(g.id)+'" title="Eliminar contenedor conservando objetos">&times;</button>':'')+'</div></div><div class="list">'+(packingRowsHTML(rows)||'<p class="small muted">Vacío. Añade objetos aquí o mueve los existentes.</p>')+'</div></section>';
+ }).join('')+'</section>';
+}
+function applyPackingEdit(t,action,input,actor,admin){
+ const items=structuredClone(packingItems(t)),containers=structuredClone(t.packingContainers||[]);
+ const all=new Map(packingContainers(t).map(g=>[g.id,g])),cid=input.containerId||null;
+ const valid=v=>typeof v==='string'&&v.trim().length>0&&v.trim().length<=160;
+ const canEdit=x=>admin||x.createdBy===actor;
+ const find=id=>{const i=items.find(i=>i.id===id);if(!i)throw new Error('El objeto ya no existe.');return i};
+ const checkContainer=()=>{if(cid&&!all.has(cid))throw new Error('El contenedor ya no existe.')};
+ const add=(rows,sid=null)=>{
+  if(!Array.isArray(rows)||rows.length>50||items.length+rows.length>1000)throw new Error('Máximo 50 objetos por operación y 1000 por coche.');
+  checkContainer();
+  for(const r of rows){if(!valid(r.title)||!valid(r.id)||items.some(i=>i.id===r.id))throw new Error('Objeto no válido.');items.push({id:r.id,title:r.title.trim(),packed:false,containerId:cid,stopId:sid,stopName:t.stops.find(s=>s.id===sid)?.name||null,stopIds:sid?[sid]:[],createdBy:actor||null})}
+ };
+ if(action==='container-create'){
+  if(!valid(input.name)||!valid(input.id)||all.has(input.id)||containers.length>=100)throw new Error('Contenedor no válido o límite alcanzado.');
+  containers.push({id:input.id,name:input.name.trim(),createdBy:actor||null});
+ }else if(['container-rename','container-remove'].includes(action)){
+  const g=all.get(input.id);if(!g||!admin&&(g.legacy||!canEdit(g)))throw new Error('Solo el autor o administrador puede editar este contenedor.');
+  const pos=containers.findIndex(c=>c.id===input.id);
+  if(action==='container-rename'){if(!valid(input.name))throw new Error('Escribe un nombre válido.');const next={id:g.id,name:input.name.trim(),createdBy:g.createdBy||actor||null};if(pos<0)containers.push(next);else containers[pos]=next}
+  else {if(pos>=0)containers.splice(pos,1);for(const i of items)if(packingContainerId(i)===g.id){if(!canEdit(i))throw new Error('El contenedor tiene objetos de otras personas.');i.containerId=null}}
+ }else if(action==='item-edit'){const i=find(input.id);if(!canEdit(i))throw new Error('Solo el autor o administrador puede editar este objeto.');if(!valid(input.title))throw new Error('Escribe un nombre válido.');checkContainer();i.title=input.title.trim();i.containerId=cid}
+ else if(action==='add-items')add(input.items);
+ else if(action==='stop-items'){
+  const sid=input.stopId;if(!t.stops.some(s=>s.id===sid))throw new Error('La parada ya no existe.');
+  const ids=new Set(input.selectedIds||[]);for(const id of ids)find(id);
+  for(const i of items){const old=packingStopIds(i);i.stopIds=ids.has(i.id)?[...new Set([...old,sid])]:old.filter(id=>id!==sid)}
+  add(input.items||[],sid);
+ }else throw new Error('Acción no válida.');
+ return {packingItems:items,packingContainers:containers};
+}
+async function editPacking(action,input){
+ const t=state.trip,actor=account.user?.id,admin=isTripAdmin();
+ if(isShared(t)&&!admin){
+  try{await checked(account.client.rpc('tt_edit_packing',{t:t.id,action,payload:input}))}
+  catch(e){if(e.code==='PGRST202'||/schema cache/i.test(e.message||''))throw new Error('El administrador debe aplicar la actualización SQL de contenedores.');throw e}
+  if(account.user?.id===actor)await refreshShared();return;
+ }
+ const next=applyPackingEdit(t,action,input,actor,admin),old={packingItems:t.packingItems,packingContainers:t.packingContainers};
+ Object.assign(t,next);try{await saveTrip()}catch(e){if(state.trip===t)Object.assign(t,old);throw e}
+}
+function openPackingContainerEditor(id=null){
+ const trip=state.trip.id,g=id?packingContainers().find(g=>g.id===id):null;if(id&&(!g||!packingCanEditContainer(g)))throw new Error('No puedes editar este contenedor.');
+ const a=modal(g?'Editar contenedor':'Nuevo contenedor','<div class="field"><label>Nombre</label><input id="packing-container-name" maxlength="160" placeholder="Mochila, maleta, bolsa de esquí…" value="'+esc(g?.name||'')+'"></div>',[{id:'cancel',label:'Cancelar'},{id:'save',label:'Guardar',class:'primary'}]);
+ a.cancel.onclick=closeModal;a.save.onclick=()=>accountTask(a.save,async()=>{if(state.trip?.id!==trip)throw new Error('El viaje ha cambiado.');await editPacking(g?'container-rename':'container-create',{id:g?.id||uid(),name:$('#packing-container-name').value.trim()});closeModal();render()});
+}
+function openPackingItemEditor(id){
+ const i=packingItems().find(i=>i.id===id),trip=state.trip.id;if(!i||!packingCanRemove(i))throw new Error('No puedes editar este objeto.');
+ const a=modal('Editar objeto','<div class="field"><label>Nombre</label><input id="packing-title" maxlength="160" value="'+esc(i.title)+'"></div><div class="field"><label>Contenedor</label><select id="packing-container-select">'+packingContainerOptions(packingContainerId(i))+'</select></div>',[{id:'cancel',label:'Cancelar'},{id:'save',label:'Guardar',class:'primary'}]);
+ a.cancel.onclick=closeModal;a.save.onclick=()=>accountTask(a.save,async()=>{if(state.trip?.id!==trip)throw new Error('El viaje ha cambiado.');await editPacking('item-edit',{id,title:$('#packing-title').value.trim(),containerId:$('#packing-container-select').value||null});closeModal();render()});
+}
+function openPackingEditor(stopId=null,containerId=null){
+ const trip=state.trip.id,stop=state.trip.stops.find(s=>s.id===stopId);if(stopId&&!stop)throw new Error('La actividad ya no existe.');
+ const groups=packingGroups(),catalog=groups.map(g=>{const rows=packingItems().filter(i=>packingContainerId(i)===g.id);return rows.length?'<section class="packing-selection-group"><h3>'+esc(g.name)+'</h3>'+rows.map(i=>'<label class="packing-select-row"><input type="checkbox" data-packing-select="'+esc(i.id)+'" '+(packingStopIds(i).includes(stopId)?'checked':'')+'><span>'+esc(i.title)+(i.packed?' <small class="muted">✓ preparado</small>':'')+'</span></label>').join('')+'</section>':''}).join('');
+ const a=modal(stop?'Equipaje para '+stop.name:'Añadir al equipaje',(stop?'<p class="small muted">Selecciona objetos existentes sin duplicarlos.</p><div class="packing-selection">'+(catalog||'<p class="small muted">Todavía no hay material.</p>')+'</div>':'')+'<div class="field"><label>Contenedor de los nuevos objetos</label><select id="packing-container-select">'+packingContainerOptions(containerId||(stop&&groups.some(g=>g.id==='activity:'+stop.id)?'activity:'+stop.id:null))+'</select></div><div class="field"><label>'+ (stop?'Añadir material nuevo (opcional)':'Objetos, uno por línea')+'</label><textarea id="packing-names" rows="4" maxlength="8050" placeholder="Botella de agua&#10;Chaqueta&#10;Cargador"></textarea></div>'+(stop?'<p class="small muted">Desmarcar solo desvincula el objeto de esta parada.</p>':''),[{id:'cancel',label:'Cancelar'},{id:'save',label:stop?'Guardar selección':'Añadir',class:'primary'}]);
+ a.cancel.onclick=closeModal;a.save.onclick=()=>accountTask(a.save,async()=>{
+  if(state.trip?.id!==trip)throw new Error('El viaje ha cambiado.');
+  const titles=[...new Set($('#packing-names').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))],cid=$('#packing-container-select').value||null;
+  if((!stop&&!titles.length)||titles.length>50||titles.some(x=>x.length>160))throw new Error('Añade entre 1 y 50 objetos de hasta 160 caracteres.');
+  const rows=titles.map(title=>({id:uid(),title}));
+  if(!stop&&!cid&&isShared()&&!isTripAdmin())await changePacking('add',{stopId:null,items:rows});
+  else await editPacking(stop?'stop-items':'add-items',{stopId:stop?.id||null,containerId:cid,selectedIds:$$('[data-packing-select]').filter(i=>i.checked).map(i=>i.dataset.packingSelect),items:rows});
+  closeModal();render();
+ });
+}
+function packingStopListHTML(stop){
+ const rows=packingForStop(stop.id);if(!rows.length)return '';
+ return '<details class="stop-packing-list" open><summary>'+packingIcon()+' Equipaje · '+rows.filter(i=>i.packed).length+'/'+rows.length+'</summary><ul>'+rows.map(i=>'<li class="'+(i.packed?'is-packed':'')+'">'+(i.packed?'✓ ':'○ ')+esc(i.title)+(packingContainerId(i)?'<small>'+esc(packingContainers().find(g=>g.id===packingContainerId(i))?.name||'Contenedor')+'</small>':'')+'</li>').join('')+'</ul></details>';
+}
+function openStopPackingView(id){
+ const stop=state.trip.stops.find(s=>s.id===id);if(!stop)return;
+ const a=modal('Equipaje · '+stop.name,packingStopListHTML(stop)||'<p class="small muted">Aún no hay equipaje asociado.</p>',[{id:'close',label:'Cerrar'},{id:'edit',label:'Seleccionar material',class:'primary'}]);
+ a.close.onclick=closeModal;a.edit.onclick=()=>{closeModal();openPackingEditor(id)};
+}
+
 async function changePacking(action,item){
  const trip=state.trip,actor=account.user?.id;
  if(isShared(trip)){await checked(account.client.rpc('tt_packing_item',{t:trip.id,action,item}));if(account.user?.id!==actor)return;await refreshShared()}
@@ -19,16 +108,6 @@ async function changePacking(action,item){
    await saveTrip();
   }catch(error){trip.packingItems=before;throw error}
  }
-}
-function openPackingEditor(stopId=null){
- const tripId=state.trip.id,stop=state.trip.stops.find(s=>s.id===stopId);if(stopId&&!stop)throw new Error('La actividad ya no existe.');
- const a=modal(stop?'Equipaje para '+stop.name:'A\u00f1adir al equipaje',`<p class="small muted">${stop?'Los objetos aparecer\u00e1n en Equipaje, dentro de esta actividad.':'Lista de cosas que quieres llevar en este coche.'}</p><div class="field"><label for="packing-names">Objetos, uno por l\u00ednea</label><textarea id="packing-names" rows="4" maxlength="8050" placeholder="Botella de agua&#10;Chaqueta&#10;Cargador" autofocus></textarea></div>`,[{id:'cancel',label:'Cancelar'},{id:'save',label:'A\u00f1adir',class:'primary'}]);
- a.cancel.onclick=closeModal;a.save.onclick=()=>accountTask(a.save,async()=>{
-  if(state.trip?.id!==tripId)throw new Error('El viaje ha cambiado. Abre de nuevo el equipaje.');
-  const titles=[...new Set($('#packing-names').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
-  if(!titles.length||titles.length>50||titles.some(x=>x.length>160)||packingItems().length+titles.length>1000)throw new Error('A\u00f1ade entre 1 y 50 objetos de hasta 160 caracteres.');
-  await changePacking('add',{stopId:stop?.id||null,items:titles.map(title=>({title}))});closeModal();render();
- });
 }
 function stopCarIds(stop){
  if(stop?.carTargets)return stop.carTargets;
@@ -81,6 +160,7 @@ const cardWithoutPacking=stopCard;
 stopCard=function(stop){
  let html=cardWithoutPacking(stop),buttons=`<button type="button" class="mini-btn" data-act="stop-packing" data-id="${esc(stop.id)}" aria-label="Equipaje para ${esc(stop.name)}" title="Equipaje para esta actividad">${packingIcon()}</button>`;
  if(isTripAdmin()&&groupCars().length>1)buttons+=`<details class="stop-car-picker"><summary class="mini-btn" aria-label="Coches de ${esc(stop.name)}" title="Coches de esta parada"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 10 2-6h12l2 6M3 10h18v9H3zM6 19v3m12-3v3M6 14h2m8 0h2"/></svg></summary><div class="stop-car-popover">${stopCarFields(stop)}</div></details>`;
+ if(!stop._preview&&state.trip.stops.some(s=>s.id===stop.id))html=html.replace('</div><div class="item-actions">',packingStopListHTML(stop)+'</div><div class="item-actions">');
  return html.replace('<div class="item-actions">','<div class="item-actions">'+buttons);
 };
 const bindWithoutPacking=bindCommon;
@@ -94,7 +174,10 @@ bindCommon=function(){
 };
 const actionWithoutPacking=handleAction;
 handleAction=async function(d){
- if(d.act==='add-packing'||d.act==='stop-packing')return openPackingEditor(d.act==='stop-packing'?d.id:null);
+ if(['add-packing','stop-packing','add-container-item'].includes(d.act))return openPackingEditor(d.act==='stop-packing'?d.id:null,d.act==='add-container-item'?d.id:null);
+ if(['new-packing-container','edit-packing-container'].includes(d.act))return openPackingContainerEditor(d.act==='edit-packing-container'?d.id:null);
+ if(d.act==='edit-packing-item')return openPackingItemEditor(d.id);
+ if(d.act==='remove-packing-container')return accountTask(null,async()=>{if(!confirm('¿Eliminar el contenedor? Los objetos se conservan.'))return;await editPacking('container-remove',{id:d.id});render()});
  if(d.act==='remove-packing')return accountTask(null,async()=>{const item=packingItems().find(i=>i.id===d.id);if(!item||!packingCanRemove(item))throw new Error('No puedes quitar este objeto.');await changePacking('remove',{id:d.id});render()});
  if(d.act==='apply-stop-cars')return accountTask(null,async()=>{const field=$$('.stop-car-choices').find(f=>f.dataset.stopCarScope===d.id),stop=state.trip.stops.find(s=>s.id===d.id);if(!field||!stop)throw new Error('No se encuentra la parada.');await saveStopCars(stop,selectedStopCars(field));render()});
  return actionWithoutPacking(d);

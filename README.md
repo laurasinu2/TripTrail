@@ -196,3 +196,8 @@ Capas v43: botón de icono de capas encima de las opciones del mapa, consultas G
 ### Capas v44: teselas vectoriales en lugar de búsquedas Overpass
 
 El selector de capas carga automáticamente las teselas de OpenFreeMap/OpenMapTiles (datos OSM) visibles al activar una categoría. Usa Leaflet.VectorGrid 1.3.0 bajo demanda; se mantiene una única rejilla para todos los filtros. Sin solicitudes de búsqueda Overpass, sin claves nuevas, sin botón Cargar zona. El navegador reutiliza la caché HTTP. Las capas aparecen desde zoom 8 según la disponibilidad de los datos por nivel: puntos pequeños suelen requerir mayor zoom; no todos los datos OSM están incluidos. Esquí muestra estaciones/remontes y zonas de deportes de invierno disponibles como POI, no el trazado completo de las pistas. Los puntos se abren con las opciones de navegación y parada existentes. No se descargan datos cuando todas las capas están apagadas.
+
+
+### Equipaje reutilizable (v45)
+
+Crear y editar contenedores desde Equipaje, mover objetos y seleccionarlos para varias paradas sin duplicarlos. Eliminar contenedores conserva objetos; desvincular una parada no elimina el material. Se conservan los grupos de actividades anteriores. Los administradores pueden guardar con las funciones existentes; para miembros, aplicar `supabase/add-packing-containers.sql`. Datos separados por coche.

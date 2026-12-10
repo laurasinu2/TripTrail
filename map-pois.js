@@ -78,6 +78,11 @@ function stopNavigationPopup(stop,proposal=false){
  const title=document.createElement('strong');title.textContent=stop.name;
  const type=document.createElement('div');type.className='small muted';type.textContent=stop.type||'Parada';
  menu.append(title,type);
+ if(!proposal&&state.trip?.stops.some(s=>s.id===stop.id)&&typeof packingForStop==='function'){
+  const n=packingForStop(stop.id).length,button=routeWorkspaceButton('Equipaje','point-packing');
+  button.innerHTML=packingIcon()+' <span>Equipaje'+(n?' ('+n+')':'')+'</span>';
+  button.onclick=()=>{state.map?.closePopup?.();openStopPackingView(stop.id)};menu.append(button);
+ }
  return appendPointNavigation(menu,stop,proposal?null:stop,!proposal&&!stop.isDeparture&&isTripAdmin());
 }
 const openNavigationBeforeExternal=openNavigation;

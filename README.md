@@ -168,3 +168,8 @@ Todas las propuestas pendientes y sus votos son comunes a los miembros del mismo
 ### Invitaciones privadas por enlace
 
 Para instalaciones existentes, ejecutar `supabase/add-trip-access.sql` después de las migraciones de coches y propuestas de grupo. En Miembros y compartir, el administrador copia el enlace, actualiza solicitudes y autoriza o rechaza indicando el coche. El invitado inicia sesión, solicita acceso y pulsa Comprobar autorización. El enlace por sí solo no concede acceso. Los nuevos miembros empiezan con peso de reparto cero; revisar Viajeros después de aprobar. En Supabase Auth, permitir la URL de GitHub Pages como redirect URL para confirmaciones de correo.
+
+
+### Confirmación de correo en GitHub Pages
+
+En Supabase Authentication → URL Configuration, configurar Site URL como `https://laurasinu2.github.io/TripTrail/` y añadir esa URL y `https://laurasinu2.github.io/TripTrail/**` a Redirect URLs para conservar `?join=...`. El registro siempre indica `emailRedirectTo` hacia la web publicada, también para invitaciones. Mantener el enlace `{{ .ConfirmationURL }}` en la plantilla Confirm signup. Los enlaces antiguos que contengan localhost deben sustituirse por una nueva confirmación.

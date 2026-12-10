@@ -246,6 +246,11 @@ function makeTripInviteLink(id,href=window.location?.href){
  const group=validInviteId(id);if(!group)throw new Error('Invitación no válida');
  const url=new URL(href);url.search='';url.hash='';url.searchParams.set('join',group);return url.href;
 }
+// Email confirmation always returns to the deployed app, never localhost.
+function signupRedirectUrl(invite=tripInviteId()){
+ const url='https://laurasinu2.github.io/TripTrail/';
+ return validInviteId(invite)?makeTripInviteLink(invite,url):url;
+}
 function inviteGroup(id){return typeof tripGroup==='function'?tripGroup(id):id}
 function inviteMemberCar(group){
  if(!account.user)return null;
@@ -355,7 +360,7 @@ function openAccount(){
       const email=$('#account-email'),password=$('#account-password');
       if(!email.reportValidity()||!password.reportValidity())return;
       const credentials={email:email.value.trim(),password:password.value};
-      const result=await checked(mode==='login'?account.client.auth.signInWithPassword(credentials):account.client.auth.signUp(tripInviteId()?{...credentials,options:{emailRedirectTo:makeTripInviteLink(tripInviteId())}}:credentials));
+      const result=await checked(mode==='login'?account.client.auth.signInWithPassword(credentials):account.client.auth.signUp({...credentials,options:{emailRedirectTo:signupRedirectUrl()}}));
       if(result.session){await resetAccount(result.user);closeModal()}
       else alert('Revisa tu email para confirmar la cuenta y despu\u00e9s inicia sesi\u00f3n.');
     });

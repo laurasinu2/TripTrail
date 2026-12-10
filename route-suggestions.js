@@ -18,7 +18,7 @@ resetAccount=async function(user){
   account.suggestions=[];account.votes=[];suggestionMarkers.clear();
   return resetWithoutSuggestions(user);
 };
-function pendingSuggestions(){return isShared()?account.suggestions.filter(s=>s.trip_id===state.trip.id&&s.status==='pending'):[]}
+function pendingSuggestions(){if(!isShared())return [];const group=id=>typeof tripGroup==='function'?tripGroup(id):id;return account.suggestions.filter(s=>s.status==='pending'&&group(s.trip_id)===group(state.trip.id))}
 function proposalHasDay(s){return !!stopScheduleKey({date:s?.stop?.date,time:'00:00'})}
 function scheduledSuggestions(){return pendingSuggestions().filter(proposalHasDay)}
 function proposalDateLabel(s,shown){return proposalHasDay(s)?dateFmt(shown.date)+(shown.time?' - '+esc(shown.time):''):'Sin día asignado'}
@@ -41,6 +41,7 @@ function routeAccountColor(userId){
 }
 function contributorName(userId){
   return state.trip.people.find(p=>p.accountId===userId)?.name
+    ||state.trips.filter(t=>isShared(t)&&(typeof tripGroup==='function'?tripGroup(t.id)===tripGroup(state.trip.id):t.id===state.trip.id)).flatMap(t=>t.people||[]).find(p=>p.accountId===userId)?.name
     ||(userId===account.user?.id?account.user.email?.split('@')[0]:null)
     ||(userId===account.trips.get(state.trip.id)?.admin_id?'Admin':`Cuenta ${userId.slice(0,6)}`);
 }

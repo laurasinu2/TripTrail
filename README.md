@@ -158,3 +158,8 @@ Correccion aplicada a los textos de Equipaje. Actualizacion de Supabase `supabas
 ### Ideas sin día
 
 Las propuestas sin fecha se muestran en **Ideas sin día** y como marcadores aislados en el mapa. No intervienen en el cálculo ORS, los kilómetros ni los horarios provisionales. El autor puede editar su propuesta y el admin puede asignar o cambiar el día conservando los votos. Al asignarlo, la propuesta entra en la vista previa cronológica; sigue pendiente hasta su aprobación. Para instalaciones existentes, aplicar `supabase/add-proposal-unscheduled.sql` antes de publicar el frontend v29. La base de datos rechaza aceptar una propuesta sin día, también al seleccionar varios coches.
+
+
+### Propuestas compartidas entre coches
+
+Todas las propuestas pendientes y sus votos son comunes a los miembros del mismo viaje, incluso si pertenecen a coches distintos. No se comparten los gastos ni las paradas confirmadas de otros coches. El administrador elige uno, varios o todos los coches antes de aceptar; una propuesta aceptada solo pasa al itinerario de los coches seleccionados. En instalaciones existentes, aplicar también `supabase/add-group-proposals.sql` después de `supabase/add-proposal-unscheduled.sql` antes de publicar v29.

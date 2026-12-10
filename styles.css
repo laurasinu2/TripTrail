@@ -340,3 +340,69 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
  .route-workspace-stops .stop-item .stop-num{width:30px;height:30px}
  .map-expanded .workspace-info{width:100%}
 }
+
+
+/* Expanded mode has no header row: navigation, search and actions float above the actual map. */
+.map-expanded .route-workspace-panel{height:100%;flex:1 1 0;min-height:0}
+.map-expanded .workspace-stage{height:100%;flex:1 1 0;min-height:0}
+.map-expanded .route-workspace-grid .map-card{position:relative;isolation:isolate;z-index:0}
+.map-expanded .route-map-wrap{position:relative;isolation:isolate;z-index:0}
+.map-expanded .route-workspace-grid #map{position:relative;isolation:isolate;z-index:0}
+.map-expanded .workspace-floating{
+ position:absolute;top:14px;left:14px;right:14px;z-index:10;
+ display:flex;flex-direction:column;align-items:center;gap:8px;
+ pointer-events:none;min-width:0;
+}
+.map-expanded .workspace-floating>.tabs{
+ display:flex;position:static;flex:none;width:max-content;max-width:100%;
+ margin:0;padding:4px;gap:3px;border-radius:16px;overflow-x:auto;
+ background:color-mix(in srgb,var(--surface) 92%,transparent);
+ backdrop-filter:blur(14px);box-shadow:0 4px 18px #0004;pointer-events:auto;
+ scrollbar-width:thin;
+}
+.map-expanded .workspace-floating>.tabs .tab-btn{padding:7px 10px;font-size:.84rem;flex:none;white-space:nowrap}
+.map-expanded .workspace-floating>.workspace-toolbar{
+ position:relative;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;
+ width:max-content;max-width:100%;margin:0;padding:0;gap:6px;z-index:1;
+ pointer-events:none;background:transparent;
+}
+.map-expanded .workspace-floating .workspace-search{
+ flex:1 1 220px;min-width:0;max-width:340px;pointer-events:auto;
+}
+.map-expanded .workspace-floating .workspace-search input,
+.map-expanded .workspace-floating .workspace-search>.btn,
+.map-expanded .workspace-floating .workspace-actions>.btn{
+ background:color-mix(in srgb,var(--surface) 95%,transparent);color:var(--text);
+ border:1px solid var(--control-line);box-shadow:0 3px 12px #0003;backdrop-filter:blur(12px);
+}
+.map-expanded .workspace-floating .workspace-actions{flex:0 1 auto;min-width:0;margin:0;justify-content:center;gap:5px;flex-wrap:wrap;width:auto;pointer-events:auto}
+.map-expanded .workspace-floating .workspace-actions>.btn{min-height:38px;padding:7px 10px}
+.map-expanded .workspace-floating .workspace-search-results{pointer-events:auto}
+ /* Zoom and map options remain inside the map layer, below both sidebars and floating UI. */
+.map-expanded #map .leaflet-top.leaflet-left{top:auto;bottom:22px;z-index:500}
+.map-expanded #map .leaflet-control-zoom{margin-top:0;margin-bottom:8px}
+.map-expanded .map-tools{top:auto;bottom:34px;right:10px;z-index:1}
+.map-expanded .workspace-stage>.workspace-info{
+ z-index:200;isolation:isolate;background:var(--surface);
+}
+.map-expanded .workspace-drawer-head{position:relative;z-index:2;background:var(--surface)}
+.map-expanded .route-workspace-stops{z-index:20;background:var(--surface)}
+@media(max-width:900px){
+ .map-expanded .workspace-floating{top:10px;left:10px;right:10px;gap:6px}
+ .map-expanded .workspace-floating>.tabs .tab-btn{padding:6px 9px;font-size:.78rem}
+ .map-expanded .workspace-floating .workspace-search{flex:1 1 190px}
+ .map-expanded .workspace-floating .workspace-actions>.btn{font-size:.76rem;padding:6px 8px;min-height:34px}
+}
+@media(max-width:580px){
+ .map-expanded .workspace-floating{left:8px;right:8px}
+ .map-expanded .workspace-floating>.workspace-toolbar{width:100%}
+ .map-expanded .workspace-floating .workspace-search{flex:1 1 100%;max-width:100%}
+ .map-expanded .workspace-floating .workspace-actions{width:100%}
+ .map-expanded .workspace-floating .workspace-search input{min-height:34px}
+ .map-expanded .workspace-floating .workspace-search>.btn{min-height:34px;padding:6px 9px}
+}
+@media(pointer:coarse){
+ .map-expanded .workspace-floating .workspace-actions>.btn,
+ .map-expanded .workspace-floating .workspace-search>.btn{min-height:44px}
+}
+@media print{.workspace-floating{display:none!important}}

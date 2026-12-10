@@ -49,6 +49,25 @@ function setupRouteWorkspace(){
   }
   const stage=document.createElement('div');stage.className='workspace-stage';
   grid.before(toolbar,stage);stage.append(grid);
+  // Move the existing navigation and controls into the map overlay, not a header row.
+  const tabs=shell.querySelector(':scope > .tabs');
+  const tabsAnchor=document.createComment('workspace navigation original position');
+  if(tabs)tabs.before(tabsAnchor);
+  const toolbarAnchor=document.createComment('workspace toolbar original position');
+  toolbar.before(toolbarAnchor);
+  const floating=document.createElement('div');
+  floating.className='workspace-floating';floating.hidden=true;
+  mapCard.append(floating);
+  function placeFloatingControls(expanded){
+    if(expanded){
+      if(tabs&&tabs.parentElement!==floating)floating.append(tabs);
+      if(toolbar.parentElement!==floating)floating.append(toolbar);
+    }else{
+      if(tabs&&tabs.parentElement===floating)tabsAnchor.after(tabs);
+      if(toolbar.parentElement===floating)toolbarAnchor.after(toolbar);
+    }
+    floating.hidden=!expanded;
+  }
   const drawer=document.createElement('aside');drawer.id='workspace-info';drawer.className='workspace-info card';drawer.setAttribute('aria-label','Viaje, coche y combustible');drawer.hidden=true;
   const drawerHead=document.createElement('div');drawerHead.className='workspace-drawer-head';
   const title=document.createElement('h2');title.textContent='Viaje y coche';
@@ -82,6 +101,7 @@ function setupRouteWorkspace(){
   function applyLayout(){
     const {expanded,stopsOpen,infoOpen}=routeWorkspaceState;
     if(expanded)moveInfo();else restoreInfo();
+    placeFloatingControls(expanded);
     shell.classList.toggle('map-expanded',expanded);
     grid.classList.toggle('workspace-stops-closed',!stopsOpen);
     stage.classList.toggle('workspace-info-open',expanded&&infoOpen);

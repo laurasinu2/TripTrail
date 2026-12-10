@@ -31,6 +31,7 @@ h.account.client={from(table){return {
  async upsert(row){if(failVote)return {error:new Error('Offline')};const existing=rows[table].find(v=>v.suggestion_id===row.suggestion_id&&v.user_id===row.user_id);if(existing)Object.assign(existing,row);else rows[table].push(row);return {data:null}},
  async insert(row){rows[table].push({...row,id:'created-suggestion',created_by:admin,status:'pending'});return {data:null}}
  }},async rpc(name,args){
+  if(name==='tt_schedule_stop_proposal'){const s=rows.tt_suggestions.find(s=>s.id===args.s);s.stop.date=args.proposal_day;s.stop.dayAnchor=args.proposal_day;return {data:null}}
   assert.equal(name,'tt_review_stop');finalCalls++;
   const s=rows.tt_suggestions.find(s=>s.id===args.s);s.status=args.accept_stop?'accepted':'rejected';
   if(args.accept_stop)trip.data.stops.push({...s.stop,id:s.id,createdBy:s.created_by,notes:s.reason});
@@ -87,16 +88,17 @@ h.account.client={from(table){return {
  await h.handleAction({act:'final-suggestion',id:second.id,choice:'no'});assert.equal($$('.suggestion-item').length,0);assert.equal(h.state.trip.stops.length,2);
  h.openStopModal({suggestion:true});assert.equal(modal.open,true);assert.equal($('#modalTitle').textContent,'Proponer parada');
  $('#s-name').value='Cafe';$('#s-lat').value='41';$('#s-lng').value='0';$('#proposal-reason').value='Lunch break';$('#proposal-cost').value='0';$('#s-departure').checked=true;
- assert.ok($('#s-date').hasAttribute('required'));assert.equal($('#s-time').hasAttribute('required'),false);
- await $('[data-modal-action="save"]').onclick();assert.match(alerts.pop(),/fecha/);assert.equal(modal.open,true);
- $('#s-date').value='2026-06-02';$('#s-time').value='';
+ assert.equal($('#s-date').hasAttribute('required'),false);assert.equal($('#s-time').hasAttribute('required'),false);
  await $('[data-modal-action="save"]').onclick();assert.deepEqual(alerts,[]);assert.equal(modal.open,false);
- assert.equal($$('.suggestion-item').length,1);assert.equal(h.state.tab,'ruta');assert.equal(h.state.trip.stops.length,2);
- assert.equal(rows.tt_suggestions.find(s=>s.id==='created-suggestion').stop.isDeparture,true);
- assert.notEqual(h.state.trip.stops[0].name,'Cafe');
- await h.handleAction({act:'final-suggestion',id:'created-suggestion',choice:'yes'});
- assert.deepEqual(alerts,[]);assert.equal(h.state.trip.stops[0].name,'Cafe');
- assert.equal(h.state.trip.stops[0].isDeparture,true);assert.equal(h.state.trip.stops.filter(s=>s.isDeparture).length,1);
+ assert.equal($('.suggestion-item').length,1);assert.equal(h.state.tab,'ruta');assert.equal(h.state.trip.stops.length,2);
+ const idea=rows.tt_suggestions.find(s=>s.id==='created-suggestion');
+ assert.equal(idea.stop.date,'');assert.equal(idea.stop.time,'');assert.equal(idea.stop.isDeparture,false);
+ assert.ok($('.unscheduled-proposals').textContent.includes('Cafe'));assert.ok(!$('.route-stops').textContent.includes('Cafe'));
+ const beforeAccept=finalCalls;await h.handleAction({act:'final-suggestion',id:idea.id,choice:'yes'});
+ assert.equal(finalCalls,beforeAccept);assert.equal(modal.open,true);$('#proposal-day').value='2026-06-02';await $('[data-modal-action="save"]').onclick();
+ assert.equal(idea.status,'pending');assert.equal(idea.stop.date,'2026-06-02');assert.equal($('.unscheduled-proposals'),null);assert.ok($('.route-stops').textContent.includes('Cafe'));
+ await h.handleAction({act:'final-suggestion',id:idea.id,choice:'yes'});
+ assert.deepEqual(alerts,[]);assert.equal(h.state.trip.stops.length,3);assert.ok(h.state.trip.stops.some(s=>s.name==='Cafe'));
  await h.resetAccount(null);assert.equal(h.account.suggestions.length,0);assert.equal(h.account.votes.length,0);assert.equal(h.state.trip,null);
  console.log('PASS: inline suggestions, account colors, map markers and dashed links, escaped descriptions, avatars, changing votes, admin decisions, proposal creation, and logout');
 })().catch(error=>{console.error(error);process.exitCode=1});

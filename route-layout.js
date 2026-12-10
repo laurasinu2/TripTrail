@@ -196,8 +196,7 @@ function setupRouteWorkspace(){
       const expanded=routeWorkspaceState.expanded;
       const left=expanded&&desktop&&routeWorkspaceState.infoOpen?drawer.offsetWidth+20:35;
       const right=expanded&&desktop&&routeWorkspaceState.stopsOpen?stops.offsetWidth+20:35;
-      if(points.length===1)map.setView(points[0],12);
-      else map.fitBounds(points,{paddingTopLeft:[left,expanded?130:35],paddingBottomRight:[right,45],maxZoom:13});
+      map.fitBounds(points,{paddingTopLeft:[left,expanded?130:35],paddingBottomRight:[right,45],maxZoom:points.length===1?12:13});
     }
     lastFit=day;
   }

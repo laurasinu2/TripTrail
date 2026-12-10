@@ -79,7 +79,7 @@ stopList=function(stops){
  const pending=state.tab==='ruta'&&stops===state.trip.stops?pendingSuggestions():[],proposals=pending.filter(proposalHasDay),ideas=pending.filter(s=>!proposalHasDay(s));
  const ideaList=ideas.length?`<section class="unscheduled-proposals" aria-label="Ideas sin día"><h3>Ideas sin día</h3><p class="small muted">Propuestas para organizar más adelante. No se incluyen en la ruta ni en los horarios.</p><div class="list">${ideas.map(suggestionCard).join('')}</div></section>`:'';
  const view=proposals.length&&typeof proposalView==='function'?proposalView():null;
- const approvedCard=stop=>stopCard(stop).replace('<article class="item stop-item">',`<article class="item stop-item account-stop" style="--author-color:${routeAccountColor(stop.createdBy)}">`);
+ const approvedCard=stop=>stopCard(stop).replace('<article class="item stop-item"',`<article class="item stop-item account-stop" style="--author-color:${routeAccountColor(stop.createdBy)}"`);
  if(!stops.length&&!proposals.length)return stopsWithoutAccountColor(stops)+ideaList;
  const entries=[...stops.map(stop=>view?.stops.find(s=>s.id===stop.id)||stop),...proposals.map(s=>({...displayedSuggestion(s),id:s.id,proposalId:s.id}))];
  const departure=stops.find(s=>s.isDeparture);

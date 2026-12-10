@@ -436,11 +436,6 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
  .map-expanded .route-status{bottom:42px}
  .map-expanded .route-attribution{bottom:22px}
 }
-@media screen and (min-width:901px) and (max-width:1199px){
- .map-expanded.workspace-info-visible{--workspace-left:0px}
- .map-expanded.workspace-info-visible .workspace-floating{left:12px}
- .map-expanded .workspace-stage.workspace-info-open>.workspace-info{width:min(330px,calc(100% - 24px))}
-}
 @media screen and (max-width:900px){
  .map-expanded .workspace-daybar{grid-template-columns:34px minmax(0,1fr) 34px}
 }

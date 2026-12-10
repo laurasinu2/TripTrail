@@ -13,6 +13,8 @@ vm.runInContext(fs.readFileSync('route-layout.js','utf8'),context);
 const $=s=>document.querySelector(s),action=a=>$('[data-workspace-action="'+a+'"]');
 const run=()=>vm.runInContext('render()',context);
 (async()=>{
+ assert.equal(vm.runInContext("workspaceDay('2026-02-30')",context),'none');
+ assert.equal(vm.runInContext("workspaceDates(state.trip).join(',')",context),'all,2026-12-18,2026-12-19,2026-12-20,none');
  run();const map=state.map,car=$('.car-toolbar'),hero=$('.hero'),tabs=$('.tabs'),toolbar=$('.workspace-toolbar');
  assert.equal($('.workspace-floating').hidden,true);
  assert.equal($('#workspace-stops').hidden,false);

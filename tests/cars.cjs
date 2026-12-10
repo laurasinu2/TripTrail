@@ -14,7 +14,9 @@ const root='00000000-0000-4000-8000-000000000010',blue='00000000-0000-4000-8000-
 const base=h.blankTrip('Trip');base.stops=[{id:'start',name:'Start',lat:40,lng:0,date:'2026-06-01',time:'09:00'}];base.car.name='Green';base.people=[{id:'a',name:'Admin',share:100},{id:'m',name:'Member',share:25,inactive:true}];
 const rows={tt_trips:[{id:root,admin_id:'admin',data:{...structuredClone(base),id:root},revision:0},{id:blue,admin_id:'admin',data:{...structuredClone(base),id:blue,car:{...base.car,name:'Blue'},people:[{id:'m',name:'Member',accountId:'member',share:100}]},revision:0},{id:red,admin_id:'admin',data:{...structuredClone(base),id:red,car:{...base.car,name:'Red'},people:[{id:'f',name:'Friend',accountId:'friend',share:100}]},revision:0}],tt_expenses:[{trip_id:root,id:'old',payload:{id:'old',title:'Old expense',category:'Otro',date:'2026-06-01',amount:100,paidBy:'m',shares:[{personId:'a',percent:50},{personId:'m',percent:50}]}},{trip_id:blue,id:'own',payload:{id:'own',title:'Blue expense',category:'Otro',date:'2026-06-01',amount:7,paidBy:'m',shares:[{personId:'m',percent:100}]}}],tt_trip_cars:[{trip_id:root,group_id:root},{trip_id:blue,group_id:root},{trip_id:red,group_id:root}],tt_members:[{trip_id:blue,user_id:'member'},{trip_id:red,user_id:'friend'}],tt_suggestions:[{id:'proposal',trip_id:blue,status:'pending',created_by:'member',stop:{name:'Lake',lat:41,lng:1,date:'2026-06-01',time:'10:00'},reason:'View',estimated_cost:0}],tt_suggestion_votes:[]};
 h.account.user={id:'admin',email:'admin@example.com'};
-function visible(table){if(h.account.user.id==='admin')return rows[table];const own=rows.tt_members.find(m=>m.user_id===h.account.user.id)?.trip_id;return rows[table].filter(r=>table==='tt_trips'?r.id===own:r.trip_id===own)}
+function visible(table){if(h.account.user.id==='admin')return rows[table];const own=rows.tt_members.find(m=>m.user_id===h.account.user.id)?.trip_id;
+ const group=id=>rows.tt_trip_cars.find(c=>c.trip_id===id)?.group_id||id;
+ return rows[table].filter(r=>table==='tt_trips'?r.id===own:table==='tt_trip_cars'||table==='tt_suggestions'?!!own&&group(r.trip_id)===group(own):table==='tt_suggestion_votes'?!!own&&rows.tt_suggestions.some(s=>s.id===r.suggestion_id&&group(s.trip_id)===group(own)):r.trip_id===own)}
 h.account.client={from(table){return {select(){let data=visible(table);const query={in(key,ids){data=data.filter(r=>ids.includes(r[key]));return query},eq(key,value){data=data.filter(r=>r[key]===value);return query},order(){return query},then(resolve,reject){return Promise.resolve({data:structuredClone(data)}).then(resolve,reject)}};return query}}},async rpc(name,args){
  calls.push({name,args});
  if(name==='tt_save_trip'||name==='tt_save_trip_accounts'){const row=rows.tt_trips.find(r=>r.id===args.t);row.data=structuredClone(args.trip_data);row.revision++;return {data:row.revision}}
@@ -53,6 +55,11 @@ h.account.client={from(table){return {select(){let data=visible(table);const que
  const memberSelect=$('[data-person-car="m"]');memberSelect.querySelectorAll('option').forEach(option=>option.removeAttribute('selected'));memberSelect.querySelector('option[value="'+red+'"]').setAttribute('selected','');memberSelect.onchange();
  await $('[data-modal-action="save"]').onclick();assert.deepEqual(alerts,[]);
  assert.equal(calls.at(-1).name,'tt_save_trip_cars');assert.equal(calls.at(-1).args.assignments.find(a=>a.person_id==='m').car_id,red);assert.equal(calls.at(-1).args.cars.length,4);
+ h.account.user={id:'friend',email:'friend@example.com'};await h.refreshShared();h.state.trip=structuredClone(h.state.trips.find(t=>t.id===red));h.state.tab='ruta';h.render();
+ assert.ok($('[data-suggestion="proposal"]'));assert.equal(h.state.trips.length,1);assert.equal($('.suggestion-car-choices'),null);
+ h.account.user={id:'admin',email:'admin@example.com'};await h.refreshShared();
+ h.state.trip=structuredClone(h.state.trips.find(t=>t.id===root));h.state.tab='ruta';h.render();assert.ok($('[data-suggestion="proposal"]'));
+ h.state.trip=structuredClone(h.state.trips.find(t=>t.id===red));h.render();assert.ok($('[data-suggestion="proposal"]'));
  h.state.trip=structuredClone(h.state.trips.find(t=>t.id===blue));h.state.tab='ruta';h.render();
  assert.ok($('.suggestion-car-choices'));assert.equal($$('.car-chip').length,5);
  const all=$('[data-act="toggle-suggestion-car"][data-car="all"]');await all.onclick({currentTarget:all});

@@ -35,7 +35,7 @@ Los viajes se guardan localmente en IndexedDB. Los backups se exportan como `.tr
 
 **Actualización de propuestas en la ruta y votos:** si las tablas ya existen, ejecuta `supabase/add-suggestion-votes.sql` una sola vez y recarga TripTrail. No ejecutes otra vez `schema.sql` sobre una instalación existente.
 
-Las propuestas pendientes se intercalan con las paradas confirmadas en una sola lista en Ruta, sin sección ni separador, y aparecen en el mapa con borde y conexión discontinuos. El color se calcula a partir de la cuenta y es igual para todos los participantes. Toca una propuesta para ver su motivo y coste. Las conexiones discontinuas solo indican una propuesta; no cambian la ruta, las distancias ni los gastos antes de la aceptación.
+Las propuestas pendientes con día asignado se intercalan con las paradas confirmadas en Ruta y pueden mostrar conexiones provisionales discontinuas. Las ideas sin día se muestran en una sección aparte y en el mapa como marcadores aislados. El color se calcula a partir de la cuenta y es igual para todos los participantes. Toca una propuesta para ver su motivo y coste. Las conexiones discontinuas solo indican una propuesta; no cambian la ruta, las distancias ni los gastos antes de la aceptación.
 
 Cada propuesta usa dos columnas: información y votos a la izquierda (80%), y dos botones de check y cruz apilados a la derecha (20%). Para los miembros, incluido quien propone la parada, estos botones registran o cambian su voto. Se muestra un avatar con check o cruz por cuenta; sin foto se usan iniciales. Los votos de los miembros no modifican el estado de la propuesta. Para el admin, los mismos botones toman la decisión final: el check acepta la parada en la ruta y la cruz descarta la propuesta. Las etiquetas accesibles y los tooltips explican la acción correspondiente. Una propuesta aceptada conserva el color de su autor y pasa a ser una parada normal; las descartadas desaparecen de la ruta. Los votos y decisiones se ven al pulsar Actualizar. Miembros administra exclusivamente el acceso; las propuestas se consultan en Ruta.
 
@@ -57,7 +57,7 @@ Los viajes compartidos requieren conexión y no se guardan en IndexedDB. Al cerr
 
 ### Orden por día y hora
 
-Crear o editar una parada, tanto normal como propuesta, requiere una fecha y una hora válidas. La lista mezcla propuestas y paradas confirmadas en orden cronológico; al aceptar una propuesta se incorpora a la ruta en su posición correspondiente. El mapa y el recorrido usan el mismo orden para las paradas confirmadas. Las propuestas siguen sin contar para distancias ni gastos hasta que se acepten.
+Las paradas confirmadas requieren una fecha válida; la hora es opcional. Las propuestas pueden guardarse sin fecha ni hora. La lista mezcla propuestas y paradas confirmadas en orden cronológico; al aceptar una propuesta se incorpora a la ruta en su posición correspondiente. El mapa y el recorrido usan el mismo orden para las paradas confirmadas. Las propuestas siguen sin contar para distancias ni gastos hasta que se acepten.
 
 Las paradas antiguas sin horario completo se conservan al final, manteniendo su orden anterior. A igualdad de día y hora se conserva el orden existente. Cuando hay horarios, cambia la fecha/hora para reordenar: el orden manual y la optimización geométrica no sustituyen el horario. Si cambia la parada anterior de un tramo se descartan sus distancias manuales y calculadas para volver a calcularlo con el nuevo recorrido.
 
@@ -77,7 +77,7 @@ En instalaciones existentes, ejecuta **`supabase/add-trip-cars.sql`** una sola v
 
 Como admin, abre **Coches y personas** en la barra superior del viaje. Puedes añadir tantos coches como necesites, darles nombres distintos y asignar cada persona a un coche. Guarda para aplicar nombres, reparto de personas y permisos en una sola transacción. Si el viaje era local, iniciar sesión y guardar esta distribución crea una copia compartida; el original local se conserva.
 
-El selector de coche del admin permanece en Inicio, Ruta, Día a día, Gastos, Balance y Estadísticas. Cambiarlo cambia el recorrido, los gastos, el balance, el presupuesto, los viajeros y los parámetros de combustible mostrados. Los miembros no tienen selector ni controles de asignación: reciben exclusivamente los datos del coche asignado. La base de datos bloquea también las lecturas y escrituras de otros coches por la API.
+El selector de coche del admin permanece en Inicio, Ruta, Día a día, Gastos, Balance y Estadísticas. Cambiarlo cambia el recorrido, los gastos, el balance, el presupuesto, los viajeros y los parámetros de combustible mostrados. Los miembros no tienen selector ni controles de asignación: reciben los itinerarios, gastos privados y viajeros del coche asignado. Como excepción, todas las propuestas, votos e identificadores de coches del grupo son comunes. La base de datos sigue bloqueando las lecturas y escrituras de los demás datos privados de otros coches por la API.
 
 Los coches nuevos empiezan con una copia del recorrido y de los parámetros de combustible del coche actual, sin duplicar sus gastos, pagos ni presupuesto. Ajusta el consumo y el combustible de cada vehículo en sus ajustes. Las personas que se trasladan dejan de participar en gastos nuevos del coche anterior. Sus gastos, repartos y balances históricos se conservan allí; pueden seguir apareciendo en el balance como parte del historial. Los coches vacíos necesitan al menos una persona asignada antes de registrar un gasto nuevo.
 
@@ -153,3 +153,13 @@ Los participantes pueden usar el + entre paradas para proponer una intermedia. E
 La primera parada marca la salida del viaje. Cada llegada posterior deja un minimo de 2 horas antes del siguiente trayecto; las horas de llegada, salida y cambios de dia se calculan con las duraciones ORS guardadas. Se respetan los dias elegidos y los horarios explicitos cuando son compatibles; si no lo son, la salida siguiente se retrasa. No se piden rutas nuevas por cambiar solo la hora. Las paradas se ordenan automaticamente, conservando las inserciones entre actividades y la salida designada.
 
 Correccion aplicada a los textos de Equipaje. Actualizacion de Supabase `supabase/add-proposal-timing.sql` ya aplicada al proyecto conectado; no es necesario ejecutar SQL. Service worker v28; recargar la app para actualizar todos los scripts.
+
+
+### Ideas sin día
+
+Las propuestas sin fecha se muestran en **Ideas sin día** y como marcadores aislados en el mapa. No intervienen en el cálculo ORS, los kilómetros ni los horarios provisionales. El autor puede editar su propuesta y el admin puede asignar o cambiar el día conservando los votos. Al asignarlo, la propuesta entra en la vista previa cronológica; sigue pendiente hasta su aprobación. Para instalaciones existentes, aplicar `supabase/add-proposal-unscheduled.sql` antes de publicar el frontend v29. La base de datos rechaza aceptar una propuesta sin día, también al seleccionar varios coches.
+
+
+### Propuestas compartidas entre coches
+
+Todas las propuestas pendientes y sus votos son comunes a los miembros del mismo viaje, incluso si pertenecen a coches distintos. No se comparten los gastos ni las paradas confirmadas de otros coches. El administrador elige uno, varios o todos los coches antes de aceptar; una propuesta aceptada solo pasa al itinerario de los coches seleccionados. En instalaciones existentes, aplicar también `supabase/add-group-proposals.sql` después de `supabase/add-proposal-unscheduled.sql` antes de publicar v29.

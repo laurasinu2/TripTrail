@@ -209,12 +209,18 @@ openStopModal=function(stop=null){
   originalStop(stop);
   $('#modalTitle').textContent='Proponer parada';
   $('#modalBody').insertAdjacentHTML('beforeend',`<div class="field"><label for="proposal-reason">Motivo de la propuesta</label><textarea id="proposal-reason" maxlength="4000" required>${esc(stop?.reason||'')}</textarea></div><div class="field"><label for="proposal-cost">Coste estimado (EUR)</label><input id="proposal-cost" type="number" min="0" max="9999999999.99" step="0.01" required value="${esc(stop?.estimatedCost??'')}"></div>`);
-  const button=$('[data-modal-action="save"]');button.textContent='Enviar propuesta';
+  const proposalDate=$('#s-date'),proposalTime=$('#s-time');
+  proposalDate.removeAttribute('required');
+  proposalDate.closest('.field').querySelector('label').textContent='Fecha (opcional)';
+  proposalDate.insertAdjacentHTML('afterend','<small class="muted">Sin fecha: se guarda como idea, sin calcular ruta.</small>');
+  function syncProposalDate(){proposalTime.disabled=!proposalDate.value;if(!proposalDate.value){proposalTime.value='';$('#s-departure').checked=false}}
+  proposalDate.addEventListener('input',syncProposalDate);syncProposalDate();
+  const button=$('[data-modal-action="save"]');button.textContent=stop?.proposalId?'Guardar propuesta':'Enviar propuesta';
   button.onclick=()=>accountTask(button,async()=>{
-    requireStopSchedule($('#s-date').value,$('#s-time').value);
+    const day=$('#s-date').value;if(day)requireStopSchedule(day,$('#s-time').value);
     const name=$('#s-name').value.trim(),reason=$('#proposal-reason').value.trim(),cost=Number($('#proposal-cost').value),lat=Number($('#s-lat').value),lng=Number($('#s-lng').value);
     if(!name||!reason||!$('#proposal-cost').value||!Number.isFinite(cost)||cost<0||!$('#s-lat').value||!$('#s-lng').value||!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)throw new Error('Completa el nombre, motivo, coste y coordenadas v\u00e1lidas.');
-    const proposalData={...stopOSMIdentity(),...(typeof collectStopTiming==='function'?collectStopTiming():{}),name,lat,lng,insertAfter:stop?.insertAfter||null,isDeparture:$('#s-departure').checked===true,type:$('#s-type').value,date:$('#s-date').value,time:$('#s-time').value,address:$('#s-address').value.trim(),notes:$('#s-notes').value.trim(),done:false};
+    const proposalData={...stopOSMIdentity(),...(day&&typeof collectStopTiming==='function'?collectStopTiming():{dayAnchor:null,timeAnchor:'auto',arrivalAnchor:null,departureAnchor:null,legDeparture:null,arrivalPending:false}),name,lat,lng,insertAfter:day?stop?.insertAfter||null:null,isDeparture:!!day&&$('#s-departure').checked===true,type:$('#s-type').value,date:day,time:day?$('#s-time').value:'',address:$('#s-address').value.trim(),notes:$('#s-notes').value.trim(),done:false};
     if(stop?.proposalId)await checked(account.client.rpc('tt_edit_stop_proposal',{s:stop.proposalId,stop_data:proposalData,new_reason:reason,new_cost:cost}));
     else await checked(account.client.from('tt_suggestions').insert({trip_id:state.trip.id,reason,estimated_cost:cost,stop:proposalData}));
     closeModal();state.tab='ruta';await refreshShared();render();

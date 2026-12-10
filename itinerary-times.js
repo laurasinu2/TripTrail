@@ -49,6 +49,7 @@ function applyRouteTimings(t){
  }
 }
 function collectStopTiming(){
+ if($('#modal').dataset.suggestion==='true'&&!$('#s-date')?.value)return {dayAnchor:null,timeAnchor:'auto',arrivalAnchor:null,departureAnchor:null,legDeparture:null,arrivalPending:false};
  let anchor=$('#s-time-anchor')?.value||'arrival';if(anchor==='auto'&&$('#s-time')?.value&&$('#s-time').dataset.calculated!=='true')anchor='arrival';const date=$('#s-leg-departure-date'),time=$('#s-leg-departure-time'),arrival=clockISO({date:$('#s-date')?.value,time:$('#s-time')?.value}),departure=date&&time?clockISO({date:date.value,time:time.value}):null;
  if(anchor==='start')return {timeAnchor:'start',arrivalAnchor:null,departureAnchor:arrival,legDeparture:null,arrivalPending:false};
  return {dayAnchor:anchor==='auto'?$('#s-date')?.value||null:null,timeAnchor:anchor==='departure'&&departure?'departure':anchor==='arrival'&&arrival?'arrival':'auto',arrivalAnchor:anchor==='arrival'?arrival:null,departureAnchor:anchor==='departure'?departure:null,legDeparture:departure,arrivalPending:$('#s-arrival-pending')?.value==='true'};
@@ -58,6 +59,7 @@ saveTrip=async function(){if(state.trip){sortStopsBySchedule(state.trip);applyRo
 const stopWithoutLegTimes=openStopModal;
 openStopModal=function(stop=null){
  stopWithoutLegTimes(stop);if(!$('#s-time'))return;$('#modal').dataset.insertAfter=stop?.insertAfter||'';
+ const proposalForm=$('#modal').dataset.suggestion==='true';
  const contextStops=stop?.proposalId&&typeof proposalStops==='function'?proposalStops():state.trip.stops;
  const index=stop?.insertAfter?contextStops.findIndex(s=>s.id===stop.insertAfter)+1:contextStops.findIndex(s=>s.id===(stop?.proposalId||stop?.id)),previous=index>0?contextStops[index-1]:index<0?contextStops.at(-1):null;
  const field=$('#s-time').closest('.field'),initialAnchor=stop?.timeAnchor||(!stop?.id?'auto':'arrival');
@@ -70,7 +72,7 @@ openStopModal=function(stop=null){
   try{
    trip.stopOrder='automatic';
    const fields=collectStopTiming();if(fields.departureAnchor&&!anchorClock(fields.departureAnchor))return alert('Selecciona fecha y hora de salida v\u00e1lidas.');
-   if(fields.timeAnchor==='departure'&&!$('#s-date').value)$('#s-date').value=$('#s-leg-departure-date').value;
+   if(!proposalForm&&fields.timeAnchor==='departure'&&!$('#s-date').value)$('#s-date').value=$('#s-leg-departure-date').value;
    return await saveWithoutTiming?.();
   }finally{if($('#modal').open&&state.trip===trip){if(previousOrder===undefined)delete trip.stopOrder;else trip.stopOrder=previousOrder}}
  };
@@ -90,13 +92,23 @@ openStopModal=function(stop=null){
  }
  for(const id of ['s-date','s-time'])$('#'+id).oninput=()=>synchronize('arrival');
  for(const id of ['s-leg-departure-date','s-leg-departure-time'])$('#'+id).oninput=()=>synchronize('departure');
- $('#s-calculate-arrival').onclick=async()=>{
+ const calculateButton=$('#s-calculate-arrival'),departureFields=$('#s-leg-departure-date').closest('.form-grid'),timingNote=$('#s-leg-timing-note');
+ function syncProposalRouteControls(){
+  if(!proposalForm)return;
+  const hasDay=!!$('#s-date').value;
+  calculateButton.hidden=!hasDay;departureFields.hidden=!hasDay;timingNote.hidden=!hasDay;
+  if(departureFields.nextElementSibling)departureFields.nextElementSibling.hidden=!hasDay;
+  if(!hasDay){controller?.abort();$('#s-time-anchor').value='auto';$('#s-arrival-pending').value='false'}
+ }
+ $('#s-date').addEventListener('input',syncProposalRouteControls);syncProposalRouteControls();
+ calculateButton.onclick=async()=>{
+  if(proposalForm&&!$('#s-date').value)return;
   const button=$('#s-calculate-arrival'),input=$('#s-lat'),tripId=state.trip.id,actor=account.user?.id,lat=Number(input.value),lng=Number($('#s-lng').value);
   if(!input.value||!$('#s-lng').value||!Number.isFinite(lat)||!Number.isFinite(lng))return alert('Elige primero el punto en el mapa o mediante la b\u00fasqueda.');
   controller?.abort();const activeController=new AbortController();controller=activeController;button.disabled=true;
   try{
    const result=await travelAPI('route',{tripId,coordinates:[[Number(previous.lng),Number(previous.lat)],[lng,lat]],profile:routeProfile(),avoidTolls:!tollAllowed(state.trip,previous,stop||{})},activeController.signal);
-   if(!input.isConnected||state.trip?.id!==tripId||account.user?.id!==actor)return;
+   if(activeController.signal.aborted||!input.isConnected||state.trip?.id!==tripId||account.user?.id!==actor||proposalForm&&!$('#s-date').value)return;
    duration=result.routes[0].durationSec;legCoordinates=[lat,lng];known=Number.isFinite(duration);const anchor=$('#s-time-anchor').value;
    $('#s-leg-timing-note').textContent='Duraci\u00f3n ORS: '+fmtDuration(duration);
    if(anchor==='arrival'&&$('#s-time').value){const departure=shiftedClock($('#s-date').value,$('#s-time').value,-duration);if(departure){$('#s-leg-departure-date').value=departure.date;$('#s-leg-departure-time').value=departure.time}}

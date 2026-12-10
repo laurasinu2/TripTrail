@@ -57,7 +57,7 @@ Los viajes compartidos requieren conexión y no se guardan en IndexedDB. Al cerr
 
 ### Orden por día y hora
 
-Crear o editar una parada, tanto normal como propuesta, requiere una fecha y una hora válidas. La lista mezcla propuestas y paradas confirmadas en orden cronológico; al aceptar una propuesta se incorpora a la ruta en su posición correspondiente. El mapa y el recorrido usan el mismo orden para las paradas confirmadas. Las propuestas siguen sin contar para distancias ni gastos hasta que se acepten.
+Las paradas confirmadas requieren una fecha válida; la hora es opcional. Las propuestas pueden guardarse sin fecha ni hora. La lista mezcla propuestas y paradas confirmadas en orden cronológico; al aceptar una propuesta se incorpora a la ruta en su posición correspondiente. El mapa y el recorrido usan el mismo orden para las paradas confirmadas. Las propuestas siguen sin contar para distancias ni gastos hasta que se acepten.
 
 Las paradas antiguas sin horario completo se conservan al final, manteniendo su orden anterior. A igualdad de día y hora se conserva el orden existente. Cuando hay horarios, cambia la fecha/hora para reordenar: el orden manual y la optimización geométrica no sustituyen el horario. Si cambia la parada anterior de un tramo se descartan sus distancias manuales y calculadas para volver a calcularlo con el nuevo recorrido.
 
@@ -153,3 +153,8 @@ Los participantes pueden usar el + entre paradas para proponer una intermedia. E
 La primera parada marca la salida del viaje. Cada llegada posterior deja un minimo de 2 horas antes del siguiente trayecto; las horas de llegada, salida y cambios de dia se calculan con las duraciones ORS guardadas. Se respetan los dias elegidos y los horarios explicitos cuando son compatibles; si no lo son, la salida siguiente se retrasa. No se piden rutas nuevas por cambiar solo la hora. Las paradas se ordenan automaticamente, conservando las inserciones entre actividades y la salida designada.
 
 Correccion aplicada a los textos de Equipaje. Actualizacion de Supabase `supabase/add-proposal-timing.sql` ya aplicada al proyecto conectado; no es necesario ejecutar SQL. Service worker v28; recargar la app para actualizar todos los scripts.
+
+
+### Ideas sin día
+
+Las propuestas sin fecha se muestran en **Ideas sin día** y como marcadores aislados en el mapa. No intervienen en el cálculo ORS, los kilómetros ni los horarios provisionales. El autor puede editar su propuesta y el admin puede asignar o cambiar el día conservando los votos. Al asignarlo, la propuesta entra en la vista previa cronológica; sigue pendiente hasta su aprobación. Para instalaciones existentes, aplicar `supabase/add-proposal-unscheduled.sql` antes de publicar el frontend v29. La base de datos rechaza aceptar una propuesta sin día, también al seleccionar varios coches.

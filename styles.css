@@ -441,3 +441,39 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 }
 @media(pointer:coarse){.workspace-daybar{grid-template-columns:44px minmax(0,1fr) 44px}.workspace-daybar select,.workspace-daybar .workspace-button{min-height:44px}}
 @media print{.workspace-daybar{display:none!important}}
+
+
+/* Semi-circular side tabs stay at the drawer edge instead of the floating toolbar. */
+.workspace-stage{--workspace-edge-size:28px;--workspace-edge-height:56px}
+.workspace-stage>.workspace-edge{
+ position:absolute;top:50%;transform:translateY(-50%);
+ z-index:400;display:grid;place-items:center;
+ width:var(--workspace-edge-size);height:var(--workspace-edge-height);min-height:0;
+ padding:0;background:var(--surface);color:var(--text);border:1px solid var(--control-line);
+ font-size:1.75rem;font-weight:600;line-height:1;cursor:pointer;box-shadow:0 3px 12px #0003;
+}
+.workspace-stage>.workspace-edge:active{transform:translateY(-50%)}
+.workspace-stage>.workspace-edge-left{left:0;border-radius:0 999px 999px 0;border-left:0}
+.workspace-stage>.workspace-edge-right{right:0;border-radius:999px 0 0 999px;border-right:0}
+@media screen and (min-width:901px){
+ .map-expanded .workspace-stage>.workspace-edge-left{left:var(--workspace-left)}
+ .map-expanded .workspace-stage>.workspace-edge-right{right:var(--workspace-right)}
+ .map-expanded.workspace-info-visible .workspace-stage>.workspace-edge-left{left:calc(var(--workspace-left) - 2px)}
+ .map-expanded.workspace-route-visible .workspace-stage>.workspace-edge-right{right:calc(var(--workspace-right) - 2px)}
+ .route-workspace-shell:not(.map-expanded) .workspace-stage>.workspace-edge-right{top:26px;transform:none}
+}
+@media screen and (max-width:900px){
+ .workspace-stage>.workspace-edge-right{top:26px;transform:none}
+ .map-expanded .workspace-stage>.workspace-edge-left{top:50%;left:0}
+ .map-expanded.workspace-info-visible .workspace-stage>.workspace-edge-left{left:min(360px,calc(100% - var(--workspace-edge-size)))}
+ .map-expanded.workspace-info-visible .workspace-stage>.workspace-info{width:min(360px,calc(100% - var(--workspace-edge-size)))}
+}
+.workspace-point-menu{display:flex;flex-direction:column;align-items:stretch;gap:7px;min-width:0;max-width:240px;padding:2px 0;overflow-wrap:anywhere}
+.workspace-point-menu>strong{font-size:.95rem;line-height:1.3}
+.workspace-point-menu>.small{font-size:.77rem;line-height:1.4;margin-bottom:3px}
+.workspace-point-menu>.workspace-button{white-space:normal;min-height:36px;font-size:.82rem}
+@media(pointer:coarse){
+ .workspace-stage{--workspace-edge-size:32px;--workspace-edge-height:64px}
+ .workspace-point-menu>.workspace-button{min-height:44px}
+}
+@media print{.workspace-edge,.workspace-point-menu{display:none!important}}

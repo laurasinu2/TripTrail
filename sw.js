@@ -1,5 +1,5 @@
-const CACHE='triptrail-v34';
-const CORE=['./','./index.html','./styles.css?v=34','./app.js?v=34','./accounts.js?v=34','./route-suggestions.js?v=34','./trip-cars.js?v=34','./expense-bills.js?v=34','./routing-options.js?v=34','./packing-items.js?v=34','./itinerary-times.js?v=34','./proposal-routing.js?v=34','./route-layout.js?v=34','./supabase-config.js?v=34','./manifest.webmanifest','./icon.svg','./assets/logo/logo.png'];
+const CACHE='triptrail-v35';
+const CORE=['./','./index.html','./styles.css?v=35','./app.js?v=35','./accounts.js?v=35','./route-suggestions.js?v=35','./trip-cars.js?v=35','./expense-bills.js?v=35','./routing-options.js?v=35','./packing-items.js?v=35','./itinerary-times.js?v=35','./proposal-routing.js?v=35','./route-layout.js?v=35','./supabase-config.js?v=35','./manifest.webmanifest','./icon.svg','./assets/logo/logo.png'];
 
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(CORE)).then(()=>self.skipWaiting()));

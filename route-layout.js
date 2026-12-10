@@ -42,6 +42,57 @@ suggestionCard=function(s){
   const shown=displayedSuggestion(s);
   return workspaceSuggestionBeforeFilter(s).replace('<article class="item suggestion-item"','<article class="item suggestion-item" data-workspace-day="'+(proposalHasDay(s)?workspaceDay(shown.date):'none')+'"');
 };
+// Use the original save/proposal flows and their permission checks; map clicks only prepare a draft.
+function workspacePointActions(shared,admin){
+  return [...(shared?[{label:'Proponer parada',suggestion:true}]:[]),...(admin?[{label:'Añadir parada',suggestion:false}]:[])];
+}
+function workspacePointDraft(point,suggestion,day='all',place=null){
+  const lat=Number(point?.lat),lng=Number(point?.lng);
+  if(point?.lat==null||point?.lng==null||!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return null;
+  const date=workspaceDay(day);
+  return {lat,lng,suggestion,date:date==='none'?'':date,name:place?.name||place?.display_name?.split(',')[0]||'',address:place?.display_name||lat.toFixed(5)+', '+lng.toFixed(5),...(place?.osm_id&&['node','way','relation'].includes(place.osm_type)?{osm_id:place.osm_id,osm_type:place.osm_type}:{})};
+}
+function workspacePointContent(map,point,place=null){
+  const tripId=state.trip?.id;
+  const draft=workspacePointDraft(point,false,'all',place);
+  if(!draft)return null;
+  const menu=document.createElement('div');menu.className='workspace-point-menu';
+  const heading=document.createElement('strong');heading.textContent=draft.name||'Punto seleccionado';
+  const coords=document.createElement('div');coords.className='small muted';coords.textContent=draft.address;
+  menu.append(heading,coords);
+  for(const action of workspacePointActions(isShared(),isTripAdmin())){
+    const button=routeWorkspaceButton(action.label,action.suggestion?'point-propose':'point-add');
+    if(!action.suggestion)button.classList.add('primary');
+    button.onclick=()=>{
+      if(state.tab!=='ruta'||state.trip?.id!==tripId||state.map!==map)return;
+      if(action.suggestion?!isShared():!isTripAdmin())return;
+      const next=workspacePointDraft(point,action.suggestion,routeWorkspaceState.day,place);
+      if(!next)return;
+      map.closePopup?.();openStopModal(next);
+    };
+    menu.append(button);
+  }
+  return menu;
+}
+function bindWorkspaceMapSelection(map){
+  if(!map?.on||map._ttWorkspaceSelection)return;
+  map._ttWorkspaceSelection=true;
+  map.on('click',event=>{
+    if(state.map!==map||state.tab!=='ruta'||!state.trip||document.querySelector('dialog[open]'))return;
+    const point=event.latlng,content=workspacePointContent(map,point);
+    if(!content||typeof L==='undefined'||!L.popup)return;
+    const desktop=window.matchMedia?.('(min-width: 901px)').matches===true;
+    const expanded=routeWorkspaceState.expanded;
+    const left=expanded&&desktop&&routeWorkspaceState.infoOpen?(document.getElementById('workspace-info')?.offsetWidth||0)+28:18;
+    const right=expanded&&desktop&&routeWorkspaceState.stopsOpen?(document.getElementById('workspace-stops')?.offsetWidth||0)+28:18;
+    L.popup({maxWidth:240,autoPanPaddingTopLeft:[left,expanded?130:18],autoPanPaddingBottomRight:[right,24]}).setLatLng(point).setContent(content).openOn(map);
+  });
+}
+const mapBeforeWorkspaceSelection=initMap;
+initMap=async function(){
+  const element=document.getElementById('map');await mapBeforeWorkspaceSelection();
+  if(element?.isConnected&&document.getElementById('map')===element&&state.map?._container===element)bindWorkspaceMapSelection(state.map);
+};
 function setupRouteWorkspace(){
   const shell=document.querySelector('#app > .app-shell'),panel=document.getElementById('panel');
   const mapCard=panel?.querySelector('.map-card'),grid=mapCard?.parentElement;
@@ -58,7 +109,8 @@ function setupRouteWorkspace(){
   const actions=document.createElement('div');actions.className='workspace-actions';
   const expand=routeWorkspaceButton('Ampliar mapa','expand'),toggleStops=routeWorkspaceButton('Ocultar ruta','stops'),toggleInfo=routeWorkspaceButton('Viaje y coche','info');
   expand.setAttribute('aria-pressed','false');toggleStops.setAttribute('aria-controls','workspace-stops');toggleInfo.setAttribute('aria-controls','workspace-info');
-  actions.append(toggleInfo,toggleStops,expand);toolbar.append(actions);
+  actions.append(expand);toolbar.append(actions);
+  toggleInfo.classList.add('workspace-edge','workspace-edge-left');toggleStops.classList.add('workspace-edge','workspace-edge-right');
   const form=document.createElement('form');form.className='workspace-search';form.setAttribute('role','search');
   form.innerHTML='<input type="search" aria-label="Buscar lugar en el mapa" placeholder="Buscar lugar en el mapa…" minlength="2" required><button type="submit" class="btn">Buscar</button><div class="workspace-search-results card" aria-live="polite" hidden></div>';
   toolbar.prepend(form);
@@ -107,7 +159,7 @@ function setupRouteWorkspace(){
     const settings=routeWorkspaceButton('Editar consumo y precio','fuel-settings');
     settings.onclick=()=>drawerBody.querySelector('[data-act="settings"]')?.click();fuel.append(settings);
   }
-  stage.append(drawer);
+  stage.append(drawer,toggleInfo,toggleStops);
   // One-line day switcher; all existing proposal and stop actions stay bound.
   const dayBar=document.createElement('div');dayBar.className='workspace-daybar';
   const prevDay=routeWorkspaceButton('‹','day-prev'),nextDay=routeWorkspaceButton('›','day-next');
@@ -236,7 +288,11 @@ function setupRouteWorkspace(){
     form.hidden=!expanded;toggleInfo.hidden=!expanded;
     expand.textContent=expanded?'Minimizar mapa':'Ampliar mapa';
     expand.setAttribute('aria-pressed',String(expanded));
-    toggleStops.textContent=stopsOpen?'Ocultar ruta':'Mostrar ruta';
+    toggleStops.textContent=stopsOpen?'›':'‹';
+    toggleInfo.textContent=expanded&&infoOpen?'‹':'›';
+    const routeLabel=stopsOpen?'Ocultar ruta':'Mostrar ruta',infoLabel=infoOpen?'Ocultar viaje y coche':'Mostrar viaje y coche';
+    toggleStops.setAttribute('aria-label',routeLabel);toggleStops.title=routeLabel;
+    toggleInfo.setAttribute('aria-label',infoLabel);toggleInfo.title=infoLabel;
     toggleStops.setAttribute('aria-expanded',String(stopsOpen));
     toggleInfo.setAttribute('aria-expanded',String(expanded&&infoOpen));
     resizeWorkspaceMap();
@@ -282,7 +338,8 @@ function setupRouteWorkspace(){
           if(!state.map||!state.map._container?.isConnected||typeof L==='undefined'){results.textContent='El mapa aún no está disponible.';return}
           const point=[Number(place.lat),Number(place.lon)];
           if(searchMarker)state.map.removeLayer(searchMarker);
-          searchMarker=L.marker(point).addTo(state.map).bindPopup(esc(place.display_name||place.name||'Lugar'));
+          const content=workspacePointContent(state.map,{lat:point[0],lng:point[1]},place);
+          searchMarker=L.marker(point).addTo(state.map).bindPopup(content||esc(place.display_name||place.name||'Lugar'));
           state.map.setView(point,Math.max(13,state.map.getZoom?.()||13));searchMarker.openPopup();
           hideResults();input.focus();
         };

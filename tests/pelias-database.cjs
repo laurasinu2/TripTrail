@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {PGlite}=require(process.argv[2]||'@electric-sql/pglite');
+(async()=>{const db=new PGlite();await db.exec('create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key);create table tt_trips(id uuid primary key,admin_id uuid,data jsonb);create table tt_members(trip_id uuid,user_id uuid);');
+for(const f of fs.readdirSync('supabase/migrations').filter(f=>f.endsWith('.sql')).sort())await db.exec(fs.readFileSync('supabase/migrations/'+f,'utf8'));
+const rpc=async(name,args=[])=> (await db.query('select public.'+name+'('+args.map((_,i)=>'$'+(i+1)).join(',')+') result',args)).rows[0].result;
+await assert.rejects(rpc('tt_api_reserve',['nominatim']));
+await db.exec(`update travel_private.settings set value=value||'{"PELIAS_COMBINED_DAILY_LIMIT":2}'::jsonb`);
+const results=await Promise.all(['pelias_search','pelias_autocomplete','pelias_reverse'].map(s=>rpc('tt_api_reserve',[s])));assert.equal(results.filter(r=>r.status==='authorized').length,2);
+for(const r of results.filter(r=>r.ticket))await rpc('tt_api_finish',[r.ticket,true,1000,998,new Date(Date.now()+3600000).toISOString()]);
+const rows=(await db.query(`select * from travel_private.service_state where service='heigit_geocoding'`)).rows;assert.equal(rows[0].successful_requests,2);assert.equal(rows[0].observed_daily_limit,1000);
+await rpc('tt_pelias_cache',['empty',[]]);assert.deepEqual(await rpc('tt_pelias_cache',['empty']),[]);
+const before=(await db.query(`select expires_at from travel_private.geocodes where cache_key='empty'`)).rows[0].expires_at;await rpc('tt_pelias_cache',['empty']);assert.equal((await db.query(`select expires_at from travel_private.geocodes where cache_key='empty'`)).rows[0].expires_at.getTime(),before.getTime());
+await db.exec(`update travel_private.geocodes set expires_at=now()-interval '1 second'`);assert.equal(await rpc('tt_pelias_cache',['empty']),null);
+await db.exec(`set role authenticated`);await assert.rejects(rpc('tt_api_reserve',['pelias_search']));await assert.rejects(rpc('tt_pelias_cache',['x',[]]));await db.exec('reset role');
+await db.exec(`delete from travel_private.api_requests;update travel_private.settings set value=value||'{"PELIAS_COMBINED_DAILY_LIMIT":999,"PELIAS_COMBINED_MINUTE_LIMIT":2}'::jsonb;update travel_private.service_state set reset_at=now()-interval '1 second'`);
+const minute=await Promise.all(['pelias_search','pelias_autocomplete','pelias_reverse'].map(s=>rpc('tt_api_reserve',[s])));assert.equal(minute.filter(r=>r.ticket).length,2);
+console.log('PASS: Pelias migration, disabled Nominatim, separate/global atomic quota, header reconciliation, expiry, negative cache and backend-only permissions');await db.close()})().catch(e=>{console.error(e);process.exitCode=1});

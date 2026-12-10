@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const {parseHTML}=require(process.argv[2]||'linkedom'),{window}=parseHTML(fs.readFileSync('index.html','utf8'));
+const modal=window.document.querySelector('#modal');modal.showModal=()=>modal.open=true;modal.close=()=>modal.open=false;
+const c=vm.createContext({window,document:window.document,localStorage:{getItem:()=>null,setItem(){}},console,structuredClone,crypto:require('node:crypto').webcrypto,Intl,setTimeout,clearTimeout,AbortController,DOMException,alert:()=>{}});
+vm.runInContext(fs.readFileSync('app.js','utf8'),c);vm.runInContext("state.trip=blankTrip();globalThis.h={openStopModal,searchPlace,stopOSMIdentity,closeModal};",c);
+const calls=[],pending=[];c.travelAPI=(action,body,signal)=>{calls.push({action,body,signal});return new Promise(resolve=>pending.push(resolve))};
+const $=s=>window.document.querySelector(s),wait=ms=>new Promise(r=>setTimeout(r,ms)),input=value=>{$('#s-address').value=value;$('#s-address').dispatchEvent(new window.Event('input',{bubbles:true}))};
+(async()=>{c.h.openStopModal();input('Ma');await wait(520);assert.equal(calls.length,0);input('Mad');await wait(200);assert.equal(calls.length,0);input('Madr');await wait(520);assert.equal(calls.length,1);assert.equal(calls[0].action,'autocomplete');input('Madr');await wait(520);assert.equal(calls.length,1);
+input('Paris');assert.equal(calls[0].signal.aborted,true);await wait(520);assert.equal(calls.length,2);
+pending[0]([{display_name:'Old Madrid',lat:40,lon:-3}]);await wait(0);assert.equal($('#searchResults').textContent.includes('Old Madrid'),false);
+pending[1]([{name:'Paris',display_name:'Paris, France',lat:48,lon:2,source:'whosonfirst',osm_type:null,osm_id:null}]);await wait(0);$('#searchResults [data-place]').click();assert.equal($('#s-lat').value,'48');assert.equal(c.h.stopOSMIdentity().osm_id,null);
+input('London');await wait(520);c.h.closeModal();assert.equal(calls[2].signal.aborted,true);
+console.log('PASS: three-character minimum, 500ms debounce, duplicate suppression, cancellation, stale-response rejection, result selection, non-OSM identity and close cleanup');})().catch(e=>{console.error(e);process.exitCode=1});

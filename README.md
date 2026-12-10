@@ -1,0 +1,155 @@
+# TripTrail PWA
+
+Versión web/PWA de TripTrail. No necesita Android Studio ni Capacitor.
+
+## Probar en VS Code
+1. Abre esta carpeta completa en VS Code.
+2. Usa la extensión Live Server y abre `index.html` con "Open with Live Server".
+3. Alternativamente, con Python instalado, ejecuta `ABRIR_TRIPTRAIL.bat`.
+
+## Publicar en GitHub Pages
+Sube el contenido de esta carpeta a un repositorio y activa GitHub Pages desde Settings > Pages.
+
+## Archivos principales
+- `index.html`: estructura de la app.
+- `app.js`: lógica, viajes, rutas, gastos, importación/exportación.
+- `styles.css`: diseño responsive.
+- `manifest.webmanifest`: configuración PWA.
+- `sw.js`: caché/offline.
+- `icon.svg`: icono.
+
+## Datos
+Los viajes se guardan localmente en IndexedDB. Los backups se exportan como `.trip.json` y se pueden volver a importar desde la app.
+
+
+## Cuentas y viajes compartidos (Supabase)
+
+1. Abre el [SQL Editor del proyecto](https://supabase.com/dashboard/project/bimewwdykigfuxrnimam/sql/new) y ejecuta `supabase/schema.sql` una sola vez. Este script crea tablas nuevas con prefijo `tt_`, funciones y políticas RLS; no modifica tablas anteriores. Si ya hay tablas `tt_`, revisa su esquema antes de ejecutarlo.
+2. `supabase-config.js` contiene la URL y la clave **publicable** suministradas. Nunca añadas una clave secreta o `service_role` al frontend.
+3. En Supabase Authentication > URL Configuration, configura la URL de tu aplicación publicada y las URLs de desarrollo permitidas para los emails de confirmación.
+4. Sirve la carpeta mediante HTTP/HTTPS. Abre **Cuenta**, crea una cuenta, confirma el email e inicia sesión.
+5. Al crear un viaje, o desde Ajustes > Viajeros, pulsa **+ Cuenta existente**. Introduce el email de la cuenta registrada (o su ID), el nombre y el porcentaje del reparto. Al guardar, el viaje queda compartido y tu cuenta es su admin.
+6. Los participantes inician sesión y pulsan **Actualizar** para cargar los viajes compartidos. También puedes compartir primero un viaje local desde Cuenta > Compartir este viaje y añadir cuentas después en Viajeros.
+
+**Si ya ejecutaste una versión anterior de `schema.sql`:** ejecuta solamente `supabase/add-account-participants.sql` en el SQL Editor, una vez, y recarga TripTrail. No vuelvas a ejecutar el esquema completo sobre las tablas existentes. La actualización añade funciones; no borra tablas ni viajes.
+
+**Actualización de propuestas en la ruta y votos:** si las tablas ya existen, ejecuta `supabase/add-suggestion-votes.sql` una sola vez y recarga TripTrail. No ejecutes otra vez `schema.sql` sobre una instalación existente.
+
+Las propuestas pendientes se intercalan con las paradas confirmadas en una sola lista en Ruta, sin sección ni separador, y aparecen en el mapa con borde y conexión discontinuos. El color se calcula a partir de la cuenta y es igual para todos los participantes. Toca una propuesta para ver su motivo y coste. Las conexiones discontinuas solo indican una propuesta; no cambian la ruta, las distancias ni los gastos antes de la aceptación.
+
+Cada propuesta usa dos columnas: información y votos a la izquierda (80%), y dos botones de check y cruz apilados a la derecha (20%). Para los miembros, incluido quien propone la parada, estos botones registran o cambian su voto. Se muestra un avatar con check o cruz por cuenta; sin foto se usan iniciales. Los votos de los miembros no modifican el estado de la propuesta. Para el admin, los mismos botones toman la decisión final: el check acepta la parada en la ruta y la cruz descarta la propuesta. Las etiquetas accesibles y los tooltips explican la acción correspondiente. Una propuesta aceptada conserva el color de su autor y pasa a ser una parada normal; las descartadas desaparecen de la ruta. Los votos y decisiones se ven al pulsar Actualizar. Miembros administra exclusivamente el acceso; las propuestas se consultan en Ruta.
+
+El admin edita el viaje, administra miembros y acepta/rechaza propuestas. Los miembros pueden proponer paradas con motivo y coste estimado; solo las aceptadas entran en la ruta. Todos pueden añadir gastos positivos; solo el admin puede modificarlos o eliminarlos. Las políticas de PostgreSQL aplican estos permisos aunque se invoque la API directamente.
+
+En Viajeros puedes mantener personas sin cuenta o vincular cuentas existentes. Las cuentas vinculadas tienen acceso al viaje; quitarlas de Viajeros y guardar revoca ese acceso sin borrar sus gastos. Las personas nuevas empiezan con un 0% del reparto; el admin puede ajustar los porcentajes. Los emails se resuelven en el servidor con acceso limitado al admin, sin publicar un directorio de cuentas.
+
+Los viajes compartidos requieren conexión y no se guardan en IndexedDB. Al cerrar sesión se retiran de la interfaz. Usa **Actualizar** para ver cambios de otros miembros. Los guardados del admin usan revisión para detectar cambios concurrentes; ante un conflicto, actualiza antes de volver a editar. Los adjuntos siguen disponibles únicamente en los viajes locales. Las copias/importaciones son viajes locales independientes; al exportar un viaje compartido, el archivo contiene los datos visibles del viaje.
+
+### Comprobaciones
+
+- Cliente: `node tests/accounts.cjs`.
+- Formularios: instala temporalmente `linkedom@0.18.12` fuera del proyecto y ejecuta `node tests/participants.cjs <ruta-al-paquete-linkedom>`.
+- Propuestas y mapa: `node tests/suggestions.cjs <ruta-al-paquete-linkedom>` usa el mismo DOM de prueba, sin navegador ni base de datos real.
+- Sintaxis: `node --check app.js`, `node --check accounts.js`, `node --check route-suggestions.js`, `node --check sw.js`.
+- Prueba de permisos en PostgreSQL aislado: instala temporalmente `@electric-sql/pglite@0.3.14` fuera de este repositorio y ejecuta `node tests/database.cjs <ruta-al-paquete-pglite>`. No usa ni modifica la base de datos real.
+- Después de aplicar el esquema, prueba con dos cuentas: compartir, añadir miembro, proponer, aceptar/rechazar, añadir un gasto y comprobar que el miembro no puede editarlo/eliminarlo.
+
+
+### Orden por día y hora
+
+Crear o editar una parada, tanto normal como propuesta, requiere una fecha y una hora válidas. La lista mezcla propuestas y paradas confirmadas en orden cronológico; al aceptar una propuesta se incorpora a la ruta en su posición correspondiente. El mapa y el recorrido usan el mismo orden para las paradas confirmadas. Las propuestas siguen sin contar para distancias ni gastos hasta que se acepten.
+
+Las paradas antiguas sin horario completo se conservan al final, manteniendo su orden anterior. A igualdad de día y hora se conserva el orden existente. Cuando hay horarios, cambia la fecha/hora para reordenar: el orden manual y la optimización geométrica no sustituyen el horario. Si cambia la parada anterior de un tramo se descartan sus distancias manuales y calculadas para volver a calcularlo con el nuevo recorrido.
+
+Comprobación: `node tests/schedule.cjs <ruta-al-paquete-linkedom>`. Este cambio no necesita otra actualización SQL; el orden se aplica al cargar, mostrar y guardar los viajes en la aplicación.
+
+
+### Punto de salida
+
+Al crear o editar una parada, marca **Punto de salida** para fijarla como la primera parada real del viaje, aunque otra parada tenga un horario anterior. Solo hay un punto de salida: elegir otro sustituye al anterior. El resto de paradas conserva el orden por fecha y hora. Al desmarcarlo se vuelve al orden cronológico completo.
+
+La opción también se conserva al elegir la ubicación en el mapa. Si un miembro propone un punto de salida, la salida actual se mantiene hasta que el admin acepta esa propuesta. No hace falta otra actualización SQL.
+
+
+### Varios coches en un viaje
+
+En instalaciones existentes, ejecuta **`supabase/add-trip-cars.sql`** una sola vez en el SQL Editor, después de las actualizaciones anteriores, y recarga. No vuelvas a ejecutar `schema.sql` sobre las tablas existentes. Una instalación nueva puede usar el `schema.sql` completo.
+
+Como admin, abre **Coches y personas** en la barra superior del viaje. Puedes añadir tantos coches como necesites, darles nombres distintos y asignar cada persona a un coche. Guarda para aplicar nombres, reparto de personas y permisos en una sola transacción. Si el viaje era local, iniciar sesión y guardar esta distribución crea una copia compartida; el original local se conserva.
+
+El selector de coche del admin permanece en Inicio, Ruta, Día a día, Gastos, Balance y Estadísticas. Cambiarlo cambia el recorrido, los gastos, el balance, el presupuesto, los viajeros y los parámetros de combustible mostrados. Los miembros no tienen selector ni controles de asignación: reciben exclusivamente los datos del coche asignado. La base de datos bloquea también las lecturas y escrituras de otros coches por la API.
+
+Los coches nuevos empiezan con una copia del recorrido y de los parámetros de combustible del coche actual, sin duplicar sus gastos, pagos ni presupuesto. Ajusta el consumo y el combustible de cada vehículo en sus ajustes. Las personas que se trasladan dejan de participar en gastos nuevos del coche anterior. Sus gastos, repartos y balances históricos se conservan allí; pueden seguir apareciendo en el balance como parte del historial. Los coches vacíos necesitan al menos una persona asignada antes de registrar un gasto nuevo.
+
+Al aceptar una propuesta, el admin selecciona los nombres de los coches en la tarjeta: cada nombre funciona como un interruptor y cambia de color cuando está seleccionado. **Todos** selecciona o deselecciona el conjunto. Se preselecciona el coche donde se propuso la parada; para aceptarla hace falta seleccionar al menos uno. La decisión y la incorporación a todos los coches elegidos se guardan juntas. Los votos y propuestas pendientes pertenecen al coche de origen.
+
+La gestión permite añadir y renombrar coches y mover personas; conserva los coches existentes para no perder sus historiales. Eliminar el viaje desde Mis viajes elimina todos sus coches compartidos. Las copias locales, backups, CSV e impresiones se refieren al coche activo.
+
+Comprobaciones adicionales:
+- `node tests/cars.cjs <ruta-al-paquete-linkedom>`: selector en todas las pestañas, controles según rol, asignaciones, formularios de gastos históricos, selección de coches para propuestas y cierre de sesión.
+- `node tests/cars-database.cjs <ruta-al-paquete-pglite>`: esquema completo, aislamiento entre coches, permisos de asignación, conservación de gastos, aprobación para varios coches, conflictos de revisión, publicación atómica y borrado del grupo.
+
+
+### Lista de participantes en Coches y personas
+
+El editor tiene dos pasos visibles: **1. Tus coches**, para poner nombres claros, y **2. Asignar personas**, con el participante a la izquierda y su selector de coche a la derecha. La lista incluye al admin, identificado con su rol y email, a los colaboradores con cuenta y a las personas sin cuenta. Los cambios se aplican al guardar.
+
+Si ya instalaste la versión anterior de varios coches, ejecuta `supabase/update-car-contributors.sql` una vez. Actualiza solamente la función de asignación para incluir siempre al admin; no recrea tablas ni borra viajes. Las instalaciones nuevas o que aún no hayan instalado varios coches usan el `schema.sql` completo o el `add-trip-cars.sql` actualizado, respectivamente.
+
+
+## App logo
+
+Put your PNG logo in `assets/logo/logo.png`, keeping that filename. The app header, browser icon and PWA manifest already use this path. Instructions are in `assets/logo/README.txt`.
+
+
+### Gastos para todo el viaje y fotos de facturas
+
+En instalaciones existentes, ejecuta **`supabase/add-shared-expenses.sql`** una sola vez, después de las actualizaciones de varios coches, y recarga TripTrail. Crea el registro de facturas compartidas, el cálculo del reparto en el servidor y el bucket privado `trip-receipts` con sus permisos. No vuelvas a ejecutar el esquema completo sobre las tablas existentes. Las instalaciones nuevas usan el `schema.sql` completo en Supabase, donde el esquema Storage ya existe.
+
+En **Nuevo gasto**, activa **Para todas las personas del viaje, sin importar el coche** para cargar los participantes de todos los coches. Cada persona tiene un interruptor de inclusión; no hay campos para cambiar porcentajes en la factura. Los pesos base se configuran en los ajustes del admin y se normalizan entre las personas incluidas. Si todos los incluidos tienen un peso de cero, primero debe corregirlo el admin.
+
+El servidor comprueba los participantes y calcula el reparto en céntimos, asignando los céntimos sobrantes de forma determinista. Cada coche registra solo su parte del gasto. La factura conserva el importe total y su reparto completo. Un coche puede mostrar al pagador de otro coche como contraparte en su balance, sin mostrar los gastos privados de ese otro coche. Las deudas de cada coche corresponden a su propia parte y se liquidan por separado. Una factura cuyo coche de origen no tenga participantes incluidos sigue apareciendo allí como información, con coste cero para ese coche.
+
+Solo el admin puede editar o eliminar gastos existentes. La edición de notas o foto mantiene el reparto y los coches históricos si no cambia la selección de personas. Al cambiar la selección o el alcance se utiliza la configuración actual del admin. Borrar una factura compartida elimina todas sus partes juntas.
+
+Puedes adjuntar una foto JPG, PNG o WEBP de hasta 10 MB. En viajes compartidos se guarda en Storage privado; **Ver gasto y recibo** usa un enlace temporal de cinco minutos. En viajes locales la foto se guarda como adjunto en el dispositivo. Un backup con archivos incluye también las fotos compartidas, descargadas con los permisos de la cuenta actual; importar el backup remapea los identificadores de los recibos. Las copias locales de un coche conservan sus propios importes, no convierten una parte en la factura global completa. Al publicar un viaje local, las fotos locales se conservan en el original; adjunta de nuevo la imagen en el gasto compartido para subirla.
+
+Los recibos que quedan sin referencia tras reemplazar fotos o borrar viajes permanecen privados en Storage y pueden requerir limpieza desde el panel de Supabase. Los fallos al guardar una foto nueva intentan retirar el archivo recién subido; un recibo que ya está asociado a un gasto no puede borrarse con ese permiso de limpieza.
+
+Comprobaciones: `node tests/bills.cjs <ruta-al-paquete-linkedom>` y `node tests/bills-database.cjs <ruta-al-paquete-pglite>`. Las pruebas de Storage usan un catálogo aislado; no realizan subidas reales. `tests/storage-fixture.sql` se utiliza solo en las pruebas, nunca en Supabase.
+
+
+### Temas y modales
+
+Los diálogos y botones simples heredan explícitamente el color del tema. Los controles nativos usan `color-scheme`, los valores desactivados y de solo lectura mantienen texto legible, y el texto secundario y de estado usa colores separados de los acentos decorativos.
+
+Los modales tienen menos espacio entre campos, anchos ajustados al contenido y una zona central desplazable; los botones de acción permanecen visibles. En pantallas táctiles los controles principales conservan una altura mínima de 44 px y los campos de texto usan 16 px para evitar el zoom de enfoque en móviles. Los diálogos de cuenta y de selección son más estrechos, y las notas y el recibo comparten fila en pantallas amplias.
+
+`node tests/interface.cjs` comprueba la paleta de ambos temas, el contraste de texto y controles, la herencia de los diálogos y sus acciones de cierre. Estas comprobaciones no sustituyen una revisión visual en un navegador real.
+
+
+### Maps, routes and toll pricing
+
+TripTrail uses OpenStreetMap tiles, HeiGIT Pelias searches and autocomplete, OpenRouteService routes and Overpass OSM toll information. HERE is disabled and needs no key. Unknown toll prices remain unknown; they are never displayed as zero.
+
+The database update and `travel-api` function are deployed to `bimewwdykigfuxrnimam`. The existing `OPENROUTESERVICE_API_KEY` is used securely for both routing and Pelias. No Nominatim settings are required. No private credentials belong in this folder.
+
+Development: serve on port 5500. For GitHub Pages, use Settings > Pages > Source: GitHub Actions; the included workflow packages only public frontend files. Configure the future GitHub Pages origin in `TRIPTRAIL_ALLOWED_ORIGINS` and its full app URL in Supabase Auth URL settings.
+
+See [deployment and service configuration](docs/travel-api.md). Do not rerun `schema.sql` on the existing database.
+
+## Equipaje y paradas por coche
+
+Equipaje aparece despues de Estadisticas, tambien en la navegacion movil. Permite anadir objetos generales o pulsar la mochila de una parada para vincularlos a esa actividad. Cada coche conserva su propia lista y sus marcas de preparado; se incluyen en backups y exportaciones.
+
+Los participantes pueden anadir y marcar objetos de su coche; pueden quitar los propios y el admin puede quitar cualquiera. El admin cambia de coche con los botones superiores. En una parada, el icono del coche abre una seleccion multiple: Todos o coches concretos. Al crear una parada se seleccionan todos por defecto. Los cambios se guardan de forma atomica y se rechazan si otra persona modifico el viaje mientras tanto.
+
+Actualizacion aplicada al proyecto conectado: `supabase/add-packing-and-stop-cars.sql`. No hace falta ejecutar SQL de nuevo. Para una instalacion existente distinta, ejecutar ese archivo una vez; el esquema completo ya incluye las funciones para instalaciones nuevas. Recargar para instalar el service worker v27.
+
+## Propuestas y horarios automaticos
+
+Los participantes pueden usar el + entre paradas para proponer una intermedia. El editor permite calcular el trayecto con ORS, indicar llegada o salida y editar sus propias propuestas pendientes. El mapa dibuja los recorridos propuestos con geometria de ORS, trazo discontinuo y color del autor. Los horarios siguientes se muestran como provisionales hasta la decision del admin.
+
+La primera parada marca la salida del viaje. Cada llegada posterior deja un minimo de 2 horas antes del siguiente trayecto; las horas de llegada, salida y cambios de dia se calculan con las duraciones ORS guardadas. Se respetan los dias elegidos y los horarios explicitos cuando son compatibles; si no lo son, la salida siguiente se retrasa. No se piden rutas nuevas por cambiar solo la hora. Las paradas se ordenan automaticamente, conservando las inserciones entre actividades y la salida designada.
+
+Correccion aplicada a los textos de Equipaje. Actualizacion de Supabase `supabase/add-proposal-timing.sql` ya aplicada al proyecto conectado; no es necesario ejecutar SQL. Service worker v28; recargar la app para actualizar todos los scripts.

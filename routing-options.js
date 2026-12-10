@@ -1,0 +1,126 @@
+// Route geometry stays separate from cached OSM tariff data.
+const routeRequests=new Map(),routeQuotes=new Map();let usageAdmin=false;const tollMapMarkers=[];
+async function travelAPI(action,details={},signal){
+ if(!account.client||!account.user)throw new Error('Inicia sesi\u00f3n para usar los servicios de rutas y b\u00fasqueda.');
+ const {data,error}=await account.client.functions.invoke('travel-api',{body:{action,...details},signal});
+ if(signal?.aborted)throw new DOMException('Search cancelled','AbortError');
+ if(error){let payload;try{payload=await error.context?.json()}catch{}const failure=new Error(payload?.message||'El servicio de viajes no est\u00e1 disponible.');failure.code=payload?.code;failure.status=error.context?.status;throw failure;}
+ if(data?.message&&data.error)throw new Error(data.message);return data;
+}
+function tollMode(t=state.trip){return ['avoid','all','custom'].includes(t?.tollOptions?.mode)?t.tollOptions.mode:'avoid'}
+function tollLegKey(from,to){return JSON.stringify([from.id,to.id])}
+function tollAllowed(t,from,to){return tollMode(t)==='all'||tollMode(t)==='custom'&&t.tollOptions?.legs?.[tollLegKey(from,to)]===true}
+function routeProfile(t=state.trip){return ['driving-car','foot-walking','cycling-regular'].includes(t?.tollOptions?.profile)?t.tollOptions.profile:'driving-car'}
+const signatureWithoutOptions=routeSignature;
+routeSignature=function(t=state.trip){return signatureWithoutOptions(t)+'|'+JSON.stringify({engine:'ors-v2',profile:routeProfile(t),mode:tollMode(t),motorways:t?.tollOptions?.avoidMotorways===true,legs:(t?.stops||[]).slice(1).map((to,i)=>[tollLegKey(t.stops[i],to),tollAllowed(t,t.stops[i],to)])})};
+function stripOldPricing(t){if(t?.routeCache&&(t.routeCache.provider!=='ors'||t.routeCache.tolls||t.routeCache.passes))t.routeCache=null;return t}
+fetchRoadRoute=async function(t=state.trip,{force=false}={}){
+ sortStopsBySchedule(t);stripOldPricing(t);if((t?.stops||[]).length<2)return null;
+ const signature=routeSignature(t);if(!force&&t.routeCache?.signature===signature&&t.routeCache.geometry?.length>1){if(typeof applyRouteTimings==='function')applyRouteTimings(t);return t.routeCache;}
+ const key=t.id+'|'+signature;if(routeRequests.has(key))return routeRequests.get(key);
+ const task=(async()=>{
+  const stops=structuredClone(t.stops),legs=[],actor=account.user?.id;
+  const requestKey=i=>JSON.stringify([stops[i-1].lat,stops[i-1].lng,stops[i].lat,stops[i].lng,routeProfile(t),tollAllowed(t,stops[i-1],stops[i]),t.tollOptions?.avoidMotorways===true]);
+  const reusable=i=>!force?[...(t.routeCache?.legs||[]),...(t.routeLegCache||[])].find(l=>l.requestKey===requestKey(i)):null;
+  // Batch adjacent legs with the same policy into one ORS multi-stop request.
+  for(let i=1;i<stops.length;){
+   if(routeSignature(t)!==signature||account.user?.id!==actor)return null;
+   const existing=reusable(i);if(existing){legs.push({...existing,legKey:tollLegKey(stops[i-1],stops[i])});i++;continue}
+   const allowed=tollAllowed(t,stops[i-1],stops[i]);let end=i;
+   while(end+1<stops.length&&end-i<48&&!reusable(end+1)&&tollAllowed(t,stops[end],stops[end+1])===allowed)end++;
+   const data=await travelAPI('route',{tripId:t.id,coordinates:stops.slice(i-1,end+1).map(s=>[Number(s.lng),Number(s.lat)]),profile:routeProfile(t),avoidTolls:!allowed,avoidMotorways:t.tollOptions?.avoidMotorways===true});
+   const returned=data.routes[0].legs||[data.routes[0]];if(returned.length!==end-i+1)throw new Error('ORS no devolvi\u00f3 todos los tramos.');
+   returned.forEach((leg,j)=>legs.push({...leg,legKey:tollLegKey(stops[i+j-1],stops[i+j]),requestKey:requestKey(i+j)}));i=end+1;
+  }
+  if(account.user?.id!==actor)return null;
+  if(routeSignature(t)!==signature)return null;
+  const cache={provider:'ors',signature,geometry:legs.flatMap(l=>l.geometry.map(([lng,lat])=>[lat,lng])),legs,distanceKm:legs.reduce((s,l)=>s+l.distanceKm,0),durationSec:legs.reduce((s,l)=>s+l.durationSec,0),hasTolls:legs.some(l=>l.hasTolls),confirmedTollFree:legs.every(l=>l.confirmedTollFree),updatedAt:Date.now()};
+  t.routeCache=cache;t.routeLegCache=legs;legs.forEach((l,i)=>{t.stops[i+1].routeKmFromPrevious=l.distanceKm;t.stops[i+1].routeDurationFromPrevious=l.durationSec});
+  if(typeof applyRouteTimings==='function')applyRouteTimings(t);if(t===state.trip){await saveTrip();const list=$('#routeStops');if(list){list.innerHTML=stopList(t.stops);bindCommon()}}return cache;
+ })();routeRequests.set(key,task);try{return await task}finally{routeRequests.delete(key)}
+};
+function quoteKey(t=state.trip){return account.user?.id+'|'+t.id+'|'+routeSignature(t)}
+function currentQuote(t=state.trip){const key=quoteKey(t),q=routeQuotes.get(key);if(q&&q.expires>Date.now())return q;routeQuotes.delete(key);return null}
+function priceText(value,currency){return Number.isFinite(Number(value))&&value!==null&&/^[A-Z]{3}$/.test(currency||'')?new Intl.NumberFormat('es-ES',{style:'currency',currency}).format(Number(value)):'Toll price unavailable.'}
+function quoteSummary(results){
+ const records=results.flatMap(q=>q.records||[]),known=records.filter(r=>r.price!==null&&r.price!==undefined),currencies=[...new Set(known.map(r=>r.currency))],currency=currencies.length===1?currencies[0]:null;
+ const free=results.length>0&&results.every(q=>q.status==='toll_free'),complete=results.length>0&&results.every(q=>['complete','toll_free'].includes(q.status)),hasTolls=results.some(q=>['complete','partial','unpriced'].includes(q.status));
+ const knownTotal=currency&&known.length?results.reduce((n,q)=>n+(q.knownTotal??q.total??0),0):null;
+ return {records,currency:free?'EUR':currency,total:free?0:complete&&knownTotal!==null?knownTotal:null,knownTotal,status:free?'toll_free':complete&&known.length?'complete':known.length?'partial':hasTolls?'unpriced':'unknown',message:free?'No tolls \u2014 \u20ac0':complete&&knownTotal!==null?`Estimated toll cost: ${priceText(knownTotal,currency)}`:known.length?`Known toll costs: ${currency?priceText(knownTotal,currency):'see individual currencies'}. Additional toll charges may apply.`:hasTolls?'This route contains toll roads, but pricing information is currently unavailable.':'Toll information unavailable.'};
+}
+async function requestTollPrices(){
+ const t=state.trip,actor=account.user?.id,signature=routeSignature(t),cache=t.routeCache;if(cache?.signature!==signature)throw new Error('Calcula primero la ruta con ORS.');
+ const existing=currentQuote(t);if(existing&&!existing.displayOnly)return;
+ const start=t.stops[0],last=t.stops.at(-1),journey={start:(stopScheduleKey(start)||t.startDate+'T00:00')+':00',end:(stopScheduleKey(last)||t.endDate+'T23:59')+':00'};
+ const vehicle={type:'car',class:$('#toll-vehicle-class')?.value||'standard',payment:$('#toll-payment')?.value||'cash'};
+ for(const [id,key] of [['toll-height','height'],['toll-weight','grossWeight'],['toll-axles','axleCount'],['toll-trailers','trailerCount']])if($('#'+id)?.value)vehicle[key]=Number($('#'+id).value);
+ const results=[];
+ for(let i=0;i<cache.legs.length;i++){if(account.user?.id!==actor||state.trip?.id!==t.id||routeSignature(state.trip)!==signature)return;results.push(await travelAPI('osm-tolls',{token:cache.legs[i].token,vehicle,journey,departure:(stopScheduleKey(t.stops[i])||journey.start.slice(0,16))+':00'}))}
+ if(account.user?.id!==actor||state.trip?.id!==t.id||routeSignature(state.trip)!==signature)return;
+ const expiry=Math.min(Date.now()+300000,...results.map(r=>Date.parse(r.expires_at)||Date.now()+60000));
+ if(expiry<=Date.now()){results.forEach(r=>{delete r.records});throw new Error('El proveedor no permite conservar esta tarifa. Toll price unavailable.')}
+ const key=quoteKey(t);routeQuotes.set(key,{...quoteSummary(results),vehicle,displayOnly:results.some(r=>r.display_only),expires:expiry});
+ setTimeout(()=>{if(routeQuotes.get(key)?.expires===expiry){routeQuotes.delete(key);if(state.trip?.id===t.id&&state.tab==='ruta')render()}},Math.max(1,expiry-Date.now()));render();
+}
+function tollPopup(record){return `<div class="toll-popup"><strong>${esc(record.toll_name)}</strong><p>${esc(priceText(record.price,record.currency))}</p>${record.raw_charge?`<p>OSM charge: ${esc(record.raw_charge)}</p>`:''}<p class="muted">${esc(record.tariff_conditions?.reason||'Estimaci\u00f3n para este veh\u00edculo y recorrido.')}</p><small>\u00a9 OpenStreetMap contributors \u00b7 ODbL<br>Consultado: ${esc(new Date(record.last_fetched_at).toLocaleString('es-ES'))}</small><p><a href="https://www.openstreetmap.org/${record.osm_type}/${record.osm_id}" target="_blank" rel="noopener noreferrer">Ver datos OSM</a></p></div>`}
+function tollWarnings(t=state.trip){
+ const cache=t.routeCache?.signature===routeSignature(t)?t.routeCache:null,q=currentQuote(t)||(cache?.confirmedTollFree?{message:'No tolls \u2014 \u20ac0',status:'toll_free',total:0,currency:'EUR'}:null);
+ if(!cache)return '<p>Calcula la ruta con OpenRouteService.</p>';
+ const message=q?.message||(cache.hasTolls?'This route contains toll roads, but pricing information is currently unavailable.':'Toll information unavailable.');
+ let html=`<p><strong>${esc(message)}</strong></p>`;
+ if(q?.records?.length)html+=`<details><summary>Desglose (${q.records.length})</summary>${q.records.map(r=>`<p>${esc(r.toll_name)}: ${esc(priceText(r.price,r.currency))}<br><small>${esc(new Date(r.last_fetched_at).toLocaleString('es-ES'))} \u00b7 ${esc(r.osm_type)} ${esc(r.osm_id)}</small></p>`).join('')}</details>`;
+ if(!q&&!cache.confirmedTollFree)html+='<p>Consulta las tarifas disponibles para esta ruta.</p><button class="btn" data-act="price-tolls">Consultar precios</button>';
+ if(q&&['unpriced','unknown'].includes(q.status))html+='<p>No hay tarifas verificadas disponibles para este recorrido. OpenStreetMap puede identificar peajes sin registrar su precio.</p>';
+ if(q?.knownTotal>0)html+=`<p>Ahorro potencial evitando todos los cargos conocidos: hasta ${esc(priceText(q.knownTotal,q.currency))}. Confirma la alternativa sin peajes.</p>`;
+ return html;
+}
+function tollMapTools(){
+ const t=state.trip,mode=tollMode(t),vehicle=currentQuote(t)?.vehicle||{class:'standard',payment:'cash'},disabled=!isTripAdmin()?'disabled':'';
+ return `<div class="map-tools"><details class="map-options"><summary aria-label="Opciones del mapa" title="Opciones del mapa">\u22ef</summary><div class="map-options-panel"><label class="field">Transporte<select id="route-profile" ${disabled}>${[['driving-car','Coche'],['foot-walking','A pie'],['cycling-regular','Bicicleta']].map(([value,label])=>`<option value="${value}" ${routeProfile(t)===value?'selected':''}>${label}</option>`).join('')}</select></label><fieldset><legend>Peajes de este coche</legend>${[['avoid','Evitar peajes'],['all','Permitir en todos los tramos'],['custom','Elegir tramos']].map(([value,label])=>`<label class="toll-switch"><span>${label}</span><input type="checkbox" role="switch" data-toll-mode="${value}" ${mode===value?'checked':''} ${disabled}></label>`).join('')}</fieldset><div class="toll-legs" ${mode==='custom'?'':'hidden'}>${t.stops.slice(1).map((to,i)=>`<label class="toll-switch"><span>${esc(t.stops[i].name)} \u2192 ${esc(to.name)}</span><input type="checkbox" role="switch" data-toll-leg="${esc(tollLegKey(t.stops[i],to))}" ${t.tollOptions?.legs?.[tollLegKey(t.stops[i],to)]===true?'checked':''} ${disabled}></label>`).join('')}</div><label class="toll-switch"><span>Evitar autopistas</span><input id="route-motorways" type="checkbox" role="switch" ${t.tollOptions?.avoidMotorways?'checked':''} ${disabled}></label>${isTripAdmin()?'<button class="btn primary" data-act="apply-toll-options">Aplicar y recalcular</button>':''}<div class="divider"></div><label class="field">Pago<select id="toll-payment">${['cash','bankCard','creditCard','transponder','passSubscription'].map(p=>`<option value="${p}" ${vehicle.payment===p?'selected':''}>${p}</option>`).join('')}</select></label><label class="field">Clase de veh\u00edculo<select id="toll-vehicle-class"><option value="standard" ${vehicle.class==='standard'?'selected':''}>Turismo est\u00e1ndar</option><option value="passenger" ${vehicle.class==='passenger'?'selected':''}>Pasajeros</option><option value="commercial" ${vehicle.class==='commercial'?'selected':''}>Comercial</option></select></label><div class="form-grid"><label class="field">Altura (cm)<input id="toll-height" value="${esc(vehicle.height??'')}" type="number" min="50" max="1000"></label><label class="field">Peso total (kg)<input id="toll-weight" value="${esc(vehicle.grossWeight??'')}" type="number" min="100" max="100000"></label><label class="field">Ejes<input id="toll-axles" value="${esc(vehicle.axleCount??'')}" type="number" min="2" max="20"></label><label class="field">Remolques<input id="toll-trailers" value="${esc(vehicle.trailerCount??'')}" type="number" min="0" max="5"></label></div>${isTripAdmin()?'<button class="btn" data-act="free-route">Alternativa sin peajes</button>':''}<button class="btn" data-act="route-alternatives">Alternativas ORS</button>${usageAdmin?'<button class="btn" data-act="travel-usage">Uso API</button>':''}<p class="muted">Rutas: ORS \u00b7 Datos: OSM. Datos de peajes: OpenStreetMap / Overpass.</p></div></details><details class="map-toll-notice"><summary aria-label="Avisos de la ruta y peajes" title="Avisos de la ruta y peajes"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 21h20L12 3Z"/><path d="M12 9v5"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg></summary><div class="map-toll-advice" role="status" aria-live="polite">${tollWarnings(t)}</div></details></div>`;
+}
+const panelWithoutTravel=routePanel;
+routePanel=function(){stripOldPricing(state.trip);return panelWithoutTravel().replace('<div id="map"></div>',`<div class="route-map-wrap"><div id="map"></div>${tollMapTools()}</div>`).replace('</section>', '<div class="small muted route-attribution">Rutas: <a href="https://openrouteservice.org/" target="_blank" rel="noopener noreferrer">OpenRouteService</a> | © OpenStreetMap contributors</div></section>')};
+const bindWithoutTravel=bindCommon;
+bindCommon=function(){bindWithoutTravel();$$('[data-toll-mode]').forEach(input=>input.onchange=()=>{const mode=input.checked?input.dataset.tollMode:input.dataset.tollMode==='avoid'?'all':'avoid';$$('[data-toll-mode]').forEach(other=>other.checked=other.dataset.tollMode===mode);const list=$('.toll-legs');if(list)list.hidden=mode!=='custom'});$$('#toll-payment,#toll-vehicle-class,#toll-height,#toll-weight,#toll-axles,#toll-trailers').forEach(input=>input.onchange=()=>routeQuotes.delete(quoteKey()))};
+async function showTravelUsage(){
+ const data=await travelAPI('usage'),c=data.settings,services=['ors_directions','ors_optimization','overpass','pelias_search','pelias_autocomplete','pelias_reverse','heigit_geocoding'];
+ const a=modal('Uso API de TripTrail',`<p>OpenStreetMap, HeiGIT Pelias, OpenRouteService y Overpass. Sin servicios de pago.</p><div class="travel-usage-table"><table><thead><tr><th>Servicio</th><th>24h / l\u00edmite</th><th>\u00daltimo minuto</th><th>\u00c9xito / fallo</th><th>Cach\u00e9</th></tr></thead><tbody>${services.map(name=>{
+  const r=data.services.find(s=>s.service===name)||{},limit=name==='ors_directions'?Math.min(1999,c.ORS_DAILY_REQUEST_LIMIT,r.observed_daily_limit||Infinity):name==='ors_optimization'?c.ors_optimization_daily_limit:name==='overpass'?c.OVERPASS_DAILY_REQUEST_LIMIT:Math.min(c[name==='heigit_geocoding'?'PELIAS_COMBINED_DAILY_LIMIT':name.toUpperCase()+'_DAILY_LIMIT']||999,r.observed_daily_limit||Infinity),active=r.reset_at&&Date.parse(r.reset_at)>Date.now(),used=active?r.daily_requests:0,suspended=r.suspended_until&&Date.parse(r.suspended_until)>Date.now();
+  return `<tr><td>${esc(name)}<br><small>${suspended?'Suspendido temporalmente':used>=limit?'Cuota agotada':'Disponible'}</small></td><td>${used||0} / ${limit}<br><small>Restantes: ${Math.max(0,Math.min(limit-(used||0),active?r.remaining??limit:limit))}</small></td><td>${r.minute_requests||0} / ${name.startsWith('pelias_')?c.PELIAS_MINUTE_LIMIT:name==='heigit_geocoding'?c.PELIAS_COMBINED_MINUTE_LIMIT:name==='overpass'?c.OVERPASS_MINUTE_REQUEST_LIMIT:39}</td><td>${r.successful_requests||0} / ${r.failed_requests||0}</td><td>${r.cache_hits||0}</td></tr>`
+ }).join('')}</tbody></table></div><p>Pelias: m\u00e1ximo conjunto de 999 consultas por 24h y 39 por minuto; la clave ha confirmado 3.000 consultas diarias compartidas. Se aplican siempre los l\u00edmites inferiores.</p><p>ORS: m\u00e1ximo 1.999 peticiones por 24h y 39 por minuto; se aplican cuotas inferiores detectadas.</p>${data.services.map(r=>`<p class="small muted">${esc(r.service)}: ${r.reset_at&&Date.parse(r.reset_at)>Date.now()?`reinicio ${esc(new Date(r.reset_at).toLocaleString('es-ES'))}`:'el periodo comienza con la siguiente petici\u00f3n externa'} \u00b7 Total ${r.total_requests||0}</p>`).join('')}<p>Peajes OSM: ${data.tolls.cached_tolls} registros; ${data.tolls.priced_tolls} con precio, ${data.tolls.unpriced_tolls} sin precio, ${data.tolls.expired_tolls} caducados.</p><p>B\u00fasquedas guardadas: ${data.cached_searches}. Este panel no consulta proveedores externos.</p>`,[{id:'close',label:'Cerrar'}]);a.close.onclick=closeModal;
+}
+const actionWithoutTravel=handleAction;
+handleAction=async function(d){
+ if(!['apply-toll-options','price-tolls','free-route','route-alternatives','travel-usage'].includes(d.act))return actionWithoutTravel(d);
+ return accountTask($(`[data-act="${d.act}"]`),async()=>{
+  if(d.act==='travel-usage')return showTravelUsage();
+  if(d.act==='price-tolls')return requestTollPrices();
+  if(d.act==='route-alternatives')return openRouteAlternatives();
+  if(!isTripAdmin())throw new Error('Solo el admin puede cambiar la ruta.');
+  const t=state.trip,previous=structuredClone(t),legs={};$$('[data-toll-leg]').forEach(input=>{if(input.checked)legs[input.dataset.tollLeg]=true});
+  t.tollOptions={mode:d.act==='free-route'?'avoid':$('[data-toll-mode]:checked')?.dataset.tollMode||'avoid',legs,profile:$('#route-profile')?.value||'driving-car',avoidMotorways:$('#route-motorways')?.checked===true};
+  routeQuotes.delete(quoteKey(t));
+  try{await saveTrip()}catch(error){if(state.trip===t)Object.assign(t,previous);throw error}if(state.trip?.id===t.id)render();
+ });
+};
+async function openRouteAlternatives(){
+ const t=state.trip;if(t.stops.length<2)throw new Error('A\u00f1ade dos paradas.');
+ const a=modal('Alternativas ORS',`<label class="field">Tramo<select id="alternative-leg">${t.stops.slice(1).map((to,i)=>`<option value="${i}">${esc(t.stops[i].name)} \u2192 ${esc(to.name)}</option>`).join('')}</select></label><button class="btn" id="load-alternatives">Calcular alternativas</button><div id="alternatives-list"></div>`,[{id:'close',label:'Cerrar'}]);a.close.onclick=closeModal;
+ $('#load-alternatives').onclick=e=>accountTask(e.currentTarget,async()=>{
+  const i=Number($('#alternative-leg').value),from=t.stops[i],to=t.stops[i+1],data=await travelAPI('route',{tripId:t.id,coordinates:[[Number(from.lng),Number(from.lat)],[Number(to.lng),Number(to.lat)]],profile:routeProfile(t),avoidTolls:!tollAllowed(t,from,to),avoidMotorways:t.tollOptions?.avoidMotorways===true,alternatives:true});
+  if(state.trip?.id!==t.id||!$('#alternatives-list'))return;
+  $('#alternatives-list').innerHTML=data.routes.map((r,j)=>`<button class="item" data-alternative="${j}">ORS ${j+1}: ${num(r.distanceKm)} km \u00b7 ${fmtDuration(r.durationSec)} \u00b7 ${r.hasTolls?'Con peajes':'Sin peajes detectados'}</button>`).join('');
+  $$('[data-alternative]').forEach(button=>button.onclick=()=>{const r=data.routes[Number(button.dataset.alternative)];if(state.map){drawRoadGeometry(r.geometry.map(([lng,lat])=>[lat,lng]));tollMapMarkers.forEach(marker=>state.map.removeLayer(marker))}const advice=$('.map-toll-advice');if(advice)advice.textContent='Alternativa ORS en previsualizaci\u00f3n. Toll price unavailable. Recalcula para volver a la ruta guardada.';closeModal();const status=$('#routeStatus');if(status)status.textContent=`Previsualizaci\u00f3n ORS: ${num(r.distanceKm)} km \u00b7 ${fmtDuration(r.durationSec)}. Itinerario guardado sin cambios.`});
+ });
+}
+const mapWithoutTravel=initMap;
+initMap=async function(){const element=$('#map'),tripId=state.trip?.id;await mapWithoutTravel();if(!state.map||$('#map')!==element||!element?.isConnected||state.trip?.id!==tripId)return;tollMapMarkers.length=0;for(const record of currentQuote()?.records||[]){if(!Number.isFinite(record.latitude)||!Number.isFinite(record.longitude))continue;const icon=L.divIcon({className:'',html:'<div class="toll-pin">\u20ac</div>',iconSize:[26,26],iconAnchor:[13,13]});tollMapMarkers.push(L.marker([record.latitude,record.longitude],{icon,title:record.toll_name,keyboard:true}).addTo(state.map).bindPopup(tollPopup(record)))}};
+recalculateRoadRoute=async function(force=false){const t=state.trip;if(t.stops.length<2)return;const signature=routeSignature(t),status=$('#routeStatus');if(status)status.textContent='Calculando ruta ORS\u2026';try{await fetchRoadRoute(t,{force});if(state.trip?.id===t.id&&routeSignature(state.trip)===signature)render()}catch(error){if(state.trip?.id!==t.id||routeSignature(state.trip)!==signature)return;if(status?.isConnected){status.className='route-status warn';status.textContent=error.message}const advice=$('.map-toll-advice');if(advice)advice.textContent='No hay una ruta ORS actualizada. El mapa y las paradas siguen disponibles.'}};
+const resetWithoutTravel=resetAccount;
+resetAccount=async function(user){routeQuotes.clear();usageAdmin=false;await resetWithoutTravel(user);if(account.user){const actor=account.user.id;try{const result=await travelAPI('capabilities');if(account.user?.id===actor)usageAdmin=result.usageAdmin===true}catch{}if(account.user?.id===actor)render()}};
+const openDBWithoutPricingCleanup=openDB;
+openDB=async function(){const result=await openDBWithoutPricingCleanup();for(const t of await idbAll('trips'))if(t.routeCache&&(t.routeCache.provider!=='ors'||t.routeCache.tolls||t.routeCache.passes)){stripOldPricing(t);await idbPut('trips',t)}return result};
+const accountButtonWithoutTravel=accountButton;
+accountButton=function(){return accountButtonWithoutTravel()+(usageAdmin?'<button class="btn ghost" data-act="travel-usage">Uso API</button>':'')};
+async function startTravel(){await window.startTripTrailAccounts();if(account.user){const actor=account.user.id;try{const result=await travelAPI('capabilities');if(account.user?.id===actor)usageAdmin=result.usageAdmin===true}catch{}if(account.user?.id===actor)render()}}
+

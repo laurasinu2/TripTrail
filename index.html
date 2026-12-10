@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1316" />
+  <title>TripTrail</title>
+  <link rel="icon" type="image/png" href="assets/logo/logo.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" media="print" onload="this.media='all'" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <div style="min-height:100vh;display:grid;place-items:center;padding:24px;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#071013;color:#f4fbfa">
+      <div style="text-align:center"><div style="font-size:38px">⌁</div><h1 style="margin:8px 0">TripTrail</h1><p style="opacity:.7">Cargando aplicación…</p></div>
+    </div>
+  </div>
+
+  <dialog id="modal" class="modal" aria-labelledby="modalTitle">
+    <form method="dialog" class="modal-shell" id="modalForm">
+      <div class="modal-head">
+        <div>
+          <div class="eyebrow" id="modalEyebrow">TripTrail</div>
+          <h2 id="modalTitle">Editar</h2>
+        </div>
+        <button class="icon-btn" value="cancel" formnovalidate aria-label="Cerrar" title="Cerrar">&times;</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+      <div id="modalActions" class="modal-actions"></div>
+    </form>
+  </dialog>
+
+  <dialog id="navModal" class="modal compact-modal" aria-labelledby="navTitle">
+    <form method="dialog" class="modal-shell">
+      <div class="modal-head">
+        <div>
+          <div class="eyebrow">Navegación</div>
+          <h2 id="navTitle">Ir a la siguiente parada</h2>
+        </div>
+        <button class="icon-btn" value="cancel" formnovalidate aria-label="Cerrar" title="Cerrar">&times;</button>
+      </div>
+      <div id="navBody" class="modal-body"></div>
+    </form>
+  </dialog>
+
+  <input id="importInput" type="file" accept="*/*" hidden />
+  <input id="attachInput" type="file" multiple hidden />
+
+  <script>
+    window.addEventListener('error', function (event) {
+      // Durante el arranque sí mostramos una pantalla de diagnóstico.
+      // Una vez iniciada la app, un error puntual NO debe borrar toda la interfaz.
+      if (window.__triptrailBooted) {
+        console.error('Error de ejecución en TripTrail:', event.error || event.message);
+        return;
+      }
+      var app = document.getElementById('app');
+      if (!app) return;
+      app.innerHTML = '<div style="max-width:760px;margin:40px auto;padding:24px;font-family:system-ui;background:#151f23;color:#f4fbfa;border-radius:20px">' +
+        '<h1>TripTrail no ha podido arrancar</h1>' +
+        '<p style="opacity:.8">Error: ' + String(event.message || 'desconocido').replace(/[&<>]/g, '') + '</p>' +
+        '<p>Prueba a abrir esta carpeta con <strong>Live Server</strong> en VS Code, o ejecuta <code>python -m http.server 5500</code> dentro de la carpeta.</p></div>';
+    });
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/dist/umd/supabase.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="app.js"></script>
+  <script src="accounts.js"></script>
+  <script src="route-suggestions.js"></script>
+  <script src="trip-cars.js"></script>
+  <script src="expense-bills.js"></script>
+  <script src="routing-options.js"></script>
+  <script src="packing-items.js"></script>
+  <script src="itinerary-times.js"></script>
+  <script src="proposal-routing.js"></script>
+  <script async src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+</body>
+</html>

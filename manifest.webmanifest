@@ -1,0 +1,17 @@
+{
+  "name": "TripTrail",
+  "short_name": "TripTrail",
+  "description": "Planificador local de roadtrips, rutas y gastos compartidos.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#071013",
+  "theme_color": "#14c8b0",
+  "icons": [
+    {
+      "src": "assets/logo/logo.png",
+      "sizes": "1312x1199",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

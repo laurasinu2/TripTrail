@@ -208,3 +208,79 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 
 .stop-item>.item-actions{max-width:152px}.stop-item>.item-actions .mini-btn{display:inline-flex;align-items:center;justify-content:center}.stop-item>div:nth-child(2){min-width:0;overflow-wrap:anywhere}
 @media(pointer:coarse){.stop-item>.item-actions .mini-btn{min-width:44px;min-height:44px}}
+
+
+/* Route workspace: the regular header stays intact; expanded mode fits the viewport. */
+.route-workspace-grid{grid-template-columns:minmax(0,1fr) minmax(300px,380px);align-items:stretch;min-width:0}
+.route-workspace-grid.workspace-stops-closed{grid-template-columns:minmax(0,1fr)}
+.route-workspace-grid .map-card{min-width:0;display:flex;flex-direction:column}
+.route-workspace-grid .route-map-wrap{flex:1;min-height:0}
+.route-workspace-grid #map{height:clamp(380px,65dvh,780px)}
+.route-workspace-stops{min-width:0;max-height:clamp(460px,76dvh,880px);overflow:auto;overscroll-behavior:contain}
+.workspace-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;position:relative;z-index:910}
+.workspace-actions{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.workspace-button{font-size:.84rem;white-space:nowrap;min-height:40px;padding:8px 11px}
+.workspace-button:focus-visible,.workspace-search input:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
+.workspace-stage{position:relative;min-width:0;min-height:0}
+.workspace-search{position:relative;display:flex;gap:6px;flex:1;max-width:560px;min-width:0}
+.workspace-search input{flex:1;min-width:0;min-height:40px;border:1px solid var(--control-line);background:var(--surface);color:var(--text);border-radius:11px;padding:8px 12px}
+.workspace-search-results{position:absolute;top:calc(100% + 6px);left:0;right:0;max-height:min(320px,40dvh);overflow:auto;overscroll-behavior:contain;padding:8px;z-index:920}
+.workspace-search-results button{display:block;width:100%;margin-bottom:5px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.workspace-search-attribution{padding:4px;font-size:.75rem}
+.workspace-info{position:absolute;top:0;bottom:0;left:0;z-index:800;width:min(365px,100%);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 40px #0005}
+.workspace-drawer-head{padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);flex-shrink:0}
+.workspace-drawer-head h2{margin:0;font-size:1.05rem}
+.workspace-drawer-body{padding:12px;overflow:auto;overscroll-behavior:contain;min-height:0}
+.workspace-info .hero{grid-template-columns:minmax(0,1fr);gap:10px;margin-bottom:10px}
+.workspace-info .trip-hero{min-height:0;padding:14px}
+.workspace-info .trip-hero h1{font-size:clamp(1.6rem,5vw,2.4rem);overflow-wrap:anywhere}
+.workspace-info .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.workspace-info .topbar{gap:8px}
+.workspace-info .top-actions{flex-wrap:wrap}
+.workspace-info .car-toolbar{margin-bottom:10px}
+.workspace-info .car-switch{max-width:100%;flex-wrap:wrap}
+.workspace-fuel{margin:0 0 10px}
+.workspace-fuel h3{margin:0 0 8px;font-size:.95rem}
+.workspace-fuel-total{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.workspace-fuel-total strong{font-size:1.5rem}
+.workspace-fuel .workspace-button{margin-top:8px;white-space:normal}
+.route-workspace-shell [hidden]{display:none!important}
+.route-workspace-shell.map-expanded{position:fixed;inset:0;max-width:none;margin:0;width:100%;height:100vh;height:100dvh;min-height:0;padding:calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));display:flex;flex-direction:column;gap:6px;overflow:hidden;background:var(--bg)}
+.map-expanded>.tabs{display:flex;position:relative;top:auto;flex:none;align-self:center;max-width:100%;width:max-content;margin:0;padding:3px;gap:3px;border-radius:13px;scrollbar-width:thin}
+.map-expanded>.tabs .tab-btn{padding:7px 11px;font-size:.84rem}
+.map-expanded>.bottom-nav,.map-expanded>.fab{display:none}
+.map-expanded .route-workspace-panel{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
+.map-expanded .workspace-toolbar{flex:none;margin-bottom:6px}
+.map-expanded .workspace-stage{flex:1;min-height:0}
+.map-expanded .route-workspace-grid{height:100%;min-height:0;gap:8px}
+.map-expanded .route-workspace-grid .map-card{min-height:0;overflow:hidden;padding:5px}
+.map-expanded .route-map-wrap{display:flex;flex:1;min-height:0}
+.map-expanded .route-workspace-grid #map{height:100%;min-height:0;flex:1}
+.map-expanded .route-workspace-stops{max-height:none;min-height:0;padding:12px}
+.map-expanded .route-status{margin:4px 2px 0;padding:6px 8px;font-size:.75rem;max-height:4em;overflow:auto}
+.map-expanded .route-attribution{padding:2px 4px;line-height:1.25}
+@media(max-width:900px){
+ .route-workspace-grid{grid-template-columns:minmax(0,1fr)}
+ .route-workspace-stops{max-height:none}
+ .route-workspace-grid #map{height:clamp(310px,60dvh,600px)}
+ .map-expanded .route-workspace-grid{grid-template-rows:minmax(0,1fr) minmax(0,38%);grid-template-columns:minmax(0,1fr)}
+ .map-expanded .route-workspace-grid.workspace-stops-closed{grid-template-rows:minmax(0,1fr)}
+ .map-expanded .workspace-toolbar{flex-wrap:wrap}
+ .map-expanded .workspace-search{max-width:none}
+ .map-expanded .workspace-actions{gap:4px}
+ .map-expanded .workspace-button{padding:7px 9px;font-size:.78rem}
+}
+@media(max-width:580px){
+ .map-expanded .workspace-search{flex-basis:100%}
+ .map-expanded .workspace-actions{margin-left:0;width:100%;justify-content:space-between;flex-wrap:nowrap}
+ .map-expanded>.tabs .tab-btn{padding:7px 9px;font-size:.78rem}
+ .map-expanded .workspace-info{width:100%}
+ .map-expanded .workspace-drawer-body{padding:9px}
+}
+@media print{
+ .workspace-toolbar,.workspace-info{display:none!important}
+ .route-workspace-shell.map-expanded{position:static;height:auto;overflow:visible}
+ .route-workspace-grid,.map-expanded .route-workspace-grid{display:block;height:auto}
+ .map-expanded .route-workspace-grid #map{height:360px}
+ .route-workspace-stops{max-height:none;overflow:visible}
+}

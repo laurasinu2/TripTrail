@@ -163,3 +163,8 @@ Las propuestas sin fecha se muestran en **Ideas sin día** y como marcadores ais
 ### Propuestas compartidas entre coches
 
 Todas las propuestas pendientes y sus votos son comunes a los miembros del mismo viaje, incluso si pertenecen a coches distintos. No se comparten los gastos ni las paradas confirmadas de otros coches. El administrador elige uno, varios o todos los coches antes de aceptar; una propuesta aceptada solo pasa al itinerario de los coches seleccionados. En instalaciones existentes, aplicar también `supabase/add-group-proposals.sql` después de `supabase/add-proposal-unscheduled.sql` antes de publicar v29.
+
+
+### Invitaciones privadas por enlace
+
+Para instalaciones existentes, ejecutar `supabase/add-trip-access.sql` después de las migraciones de coches y propuestas de grupo. En Miembros y compartir, el administrador copia el enlace, actualiza solicitudes y autoriza o rechaza indicando el coche. El invitado inicia sesión, solicita acceso y pulsa Comprobar autorización. El enlace por sí solo no concede acceso. Los nuevos miembros empiezan con peso de reparto cero; revisar Viajeros después de aprobar. En Supabase Auth, permitir la URL de GitHub Pages como redirect URL para confirmaciones de correo.

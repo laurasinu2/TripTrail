@@ -495,3 +495,14 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 .map-pin .stop-marker-badge,.suggestion-pin .stop-marker-badge{position:absolute;top:-6px;right:-6px;transform:none;display:grid;place-items:center;min-width:18px;height:18px;padding:0 2px;border-radius:999px;border:1px solid var(--surface);background:var(--text);color:var(--bg);font-size:10px;font-weight:900;line-height:1;box-shadow:0 1px 5px #0005}
 .suggestion-pin .stop-marker-badge{border:2px solid var(--author-color);background:var(--surface);color:var(--text)}
 @media(pointer:coarse){.stop-emoji-grid{grid-template-columns:repeat(auto-fit,minmax(44px,1fr))}.stop-emoji-grid .mini-btn{min-height:44px}}
+
+
+/* Private trip invitations and administrator approval queue. */
+.trip-invite-card{margin:0 0 16px}
+.trip-invite-card h2,.trip-invite-admin h3{margin:0 0 8px}
+.trip-invite-card p,.trip-invite-admin p{line-height:1.5}
+.trip-invite-admin{display:flex;flex-direction:column;align-items:stretch;gap:10px;padding-bottom:18px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+.trip-invite-link{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.trip-invite-link input{flex:1 1 200px;min-width:0;width:100%;padding:10px;border:1px solid var(--control-line);background:var(--surface-2);border-radius:10px;color:var(--text)}
+.trip-invite-request{display:grid;gap:10px;overflow-wrap:anywhere}
+.trip-invite-request select{width:100%;min-width:0;padding:9px;border:1px solid var(--control-line);border-radius:10px;background:var(--surface-2);color:var(--text)}

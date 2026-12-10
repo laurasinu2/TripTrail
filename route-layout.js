@@ -154,7 +154,7 @@ function setupRouteWorkspace(){
   const drawerBody=document.createElement('div');drawerBody.className='workspace-drawer-body';drawer.append(drawerBody);
   const fuel=document.createElement('section');fuel.className='card card-pad workspace-fuel';
   const f=fuelEstimate(state.trip),car=state.trip.car||{};
-  fuel.innerHTML='<h3>Combustible estimado</h3><div class="workspace-fuel-total"><strong>'+money(f.cost)+'</strong><span>'+num(f.liters)+' L · '+num(f.km)+' km</span></div><div class="small muted">'+num(Number(car.consumption||0))+' L/100 km · '+money(Number(car.fuelPrice||0))+'/L</div>';
+  fuel.innerHTML='<h3>Combustible estimado</h3><div class="workspace-fuel-total"><strong>'+money(f.cost)+'</strong><span>'+num(f.liters)+' L · '+num(f.km)+' km</span></div><div class="small muted">'+num(f.consumption)+' L/100 km · '+money(Number(car.fuelPrice||0))+'/L</div>'+fuelDetailsHTML(f);
   if(isTripAdmin()){
     const settings=routeWorkspaceButton('Editar consumo y precio','fuel-settings');
     settings.onclick=()=>drawerBody.querySelector('[data-act="settings"]')?.click();fuel.append(settings);

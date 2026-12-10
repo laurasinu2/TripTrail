@@ -569,3 +569,13 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 .packing-selection-count{font-size:.75rem;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
 .packing-selection-contents{padding:0 12px 6px;border-top:1px solid var(--line)}
 .packing-selection-group>summary:focus-visible{outline:2px solid var(--accent-text);outline-offset:-3px}
+
+
+.fuel-settings-field{min-width:0;margin:14px 0;padding:12px;border:1px solid var(--control-line);border-radius:12px}
+.fuel-settings-field legend{padding:0 6px;font-weight:650}
+.fuel-option{display:flex;align-items:flex-start;gap:8px;margin:9px 0;font-size:.85rem}
+.fuel-option input{width:18px;height:18px;flex:none;accent-color:var(--accent-text)}
+.fuel-live-estimate{padding:10px;border:1px solid var(--line);border-radius:10px}
+.fuel-breakdown{display:grid;gap:4px;margin-top:8px;overflow-wrap:anywhere}
+.fuel-breakdown small{font-size:.75rem}
+#car-trunk-custom[hidden]{display:none}

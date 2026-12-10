@@ -201,3 +201,8 @@ El selector de capas carga automáticamente las teselas de OpenFreeMap/OpenMapTi
 ### Equipaje reutilizable (v45)
 
 Crear y editar contenedores desde Equipaje, mover objetos y seleccionarlos para varias paradas sin duplicarlos. Eliminar contenedores conserva objetos; desvincular una parada no elimina el material. Se conservan los grupos de actividades anteriores. Los administradores pueden guardar con las funciones existentes; para miembros, aplicar `supabase/add-packing-containers.sql`. Datos separados por coche.
+
+
+### Consumo estimado por coche (v47)
+
+El conductor se elige entre los viajeros activos asignados al coche; un conductor ya está incluido en el consumo base. Peso por pasajero adicional: 75 kg configurable; equipaje vacío/ligero/medio/lleno: 0/20/45/80 kg o peso personalizado; barras/cofre/carga de techo: pesos y pérdidas aerodinámicas orientativas. Referencia DOE: https://www.fueleconomy.gov/feg/driveHabits.jsp (aprox. 1% de pérdida de MPG por 45,36 kg adicionales; un cofre grande reduce MPG 2–8% en ciudad, 6–17% en carretera, 10–25% en autopista). Conversión de pérdida de MPG a litros mediante 1/(1-pérdida). Factores de barras, carga, pesos y velocidad son hipótesis de planificación, no mediciones. La opción de velocidad (desactivada por defecto) usa distancia/duración de tramos ORS ya calculados y no trata una velocidad media como velocidad instantánea; en tramos manuales o sin tiempo usa factor neutro. Si el consumo base ya incluye la carga, no se vuelve a sumar. No se estiman desniveles, clima ni consumo real. Autonomía teórica con depósito lleno. No altera gastos ni solicita nuevos datos de rutas. Configuración guardada en car JSON por coche, sin migración SQL.

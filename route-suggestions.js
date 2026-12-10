@@ -96,7 +96,7 @@ initMap=async function(){
   for(const s of pendingSuggestions()){
     const point=[s.stop.lat,s.stop.lng],color=routeAccountColor(s.created_by);
     const icon=L.divIcon({className:'',html:`<div class="suggestion-pin" style="--author-color:${color}">${stopMarkerContent(s.stop,'?')}</div>`,iconSize:[42,42],iconAnchor:[21,38]});
-    const marker=L.marker(point,{icon,title:`Propuesta: ${s.stop.name}`,keyboard:true}).addTo(state.map).bindPopup(suggestionDescription(s));
+    const marker=L.marker(point,{icon,title:`Propuesta: ${s.stop.name}`,keyboard:true}).addTo(state.map).bindPopup(()=>{if(typeof stopNavigationPopup!=='function')return suggestionDescription(s);const menu=stopNavigationPopup(s.stop,true),detail=document.createElement('div');detail.innerHTML=suggestionDescription(s);menu.prepend(detail);return menu});
     suggestionMarkers.set(s.id,marker);
     points.push(point);
   }

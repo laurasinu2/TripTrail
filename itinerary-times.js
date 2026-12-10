@@ -39,11 +39,11 @@ function applyRouteTimings(t){
   const s=t.stops[i],leg=savedRouteLeg(t,t.stops[i-1],s);if(!leg){s.arrivalPending=!!(ready||s.arrivalAnchor||s.departureAnchor);delete s.nextDeparture;delete t.stops[i-1].nextDeparture;ready=null;continue}
   const duration=Math.ceil(leg.durationSec/60)*60,arrivalAnchor=anchorClock(s.timeAnchor==='start'?s.departureAnchor:s.arrivalAnchor),departureAnchor=s.timeAnchor==='start'?null:anchorClock(s.departureAnchor);
   let departure=departureAnchor||(!ready&&arrivalAnchor?new Date(arrivalAnchor.getTime()-duration*1000):ready);
-  if(ready&&(!departure||departure<ready))departure=ready;
+  if(ready&&(!departure||departure<ready)&&!(s.immediateDeparture===true&&departureAnchor))departure=ready;
   if(!arrivalAnchor&&!departureAnchor&&departure&&s.dayAnchor){const minimum=localClock(s.dayAnchor,clockFields(departure).time);if(minimum&&minimum>departure)departure=minimum}
   if(arrivalAnchor){const desired=new Date(arrivalAnchor.getTime()-duration*1000);if(!departure||desired>departure)departure=desired}
   if(!departure){if(s.timeAnchor==='auto'){s.time='';s.legDeparture=null;s.arrivalPending=false}delete s.nextDeparture;ready=null;continue}
-  t.stops[i-1].nextDeparture=clockISO(clockFields(departure));if(i===1)Object.assign(first,clockFields(departure));
+  t.stops[i-1].nextDeparture=clockISO(clockFields(departure));if(i===1&&!s.immediateDeparture)Object.assign(first,clockFields(departure));
   const arrival=new Date(departure.getTime()+duration*1000);s.legDeparture=clockISO(clockFields(departure));Object.assign(s,clockFields(arrival));s.arrivalPending=false;s.routeDurationFromPrevious=leg.durationSec;s.routeKmFromPrevious=leg.distanceKm;
   ready=new Date(arrival.getTime()+STOP_GAP_SECONDS*1000);if(i<t.stops.length-1)s.nextDeparture=clockISO(clockFields(ready));else delete s.nextDeparture;
  }
@@ -121,6 +121,7 @@ const cardWithoutConnectors=stopCard;
 stopCard=function(stop){
  let html=cardWithoutConnectors(stop);
  if(stop.nextDeparture)html=html.replace('</h4>',`</h4><span class="small muted">Salida siguiente: ${esc(stop.nextDeparture.replace('T',' '))}${stop.id===state.trip.stops[0]?.id?'':' (+2 h m\u00edn.)'}</span>`);
+ if(stop.immediateDeparture&&stop.departureAnchor)html=html.replace('</h4>','</h4><span class="pill immediate-stop">Ir ahora · '+esc(stop.departureAnchor.replace('T',' '))+'</span>');
  if(stop._preview)html=html.replace('</h4>','</h4><span class="small muted">Horario provisional con propuestas</span>');
  const i=state.trip.stops.findIndex(s=>s.id===stop.id),next=state.trip.stops[i+1];
  if(next)html+=`<div class="stop-connector"><button type="button" class="mini-btn" data-act="insert-stop" data-id="${esc(stop.id)}" aria-label="${isTripAdmin()?'Insertar parada':'Proponer parada'} entre ${esc(stop.name)} y ${esc(next.name)}">+</button></div>`;

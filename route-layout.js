@@ -50,7 +50,7 @@ function workspacePointDraft(point,suggestion,day='all',place=null){
   const lat=Number(point?.lat),lng=Number(point?.lng);
   if(point?.lat==null||point?.lng==null||!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return null;
   const date=workspaceDay(day);
-  return {lat,lng,suggestion,date:date==='none'?'':date,name:place?.name||place?.display_name?.split(',')[0]||'',address:place?.display_name||lat.toFixed(5)+', '+lng.toFixed(5),...(place?.osm_id&&['node','way','relation'].includes(place.osm_type)?{osm_id:place.osm_id,osm_type:place.osm_type}:{})};
+  return {lat,lng,suggestion,date:date==='none'?'':date,name:place?.name||place?.display_name?.split(',')[0]||'',...(place?.type?{type:place.type}:{}),...(place?.emoji?{emoji:place.emoji}:{}),address:place?.display_name||lat.toFixed(5)+', '+lng.toFixed(5),...(place?.osm_id&&['node','way','relation'].includes(place.osm_type)?{osm_id:place.osm_id,osm_type:place.osm_type}:{})};
 }
 function workspacePointContent(map,point,place=null){
   const tripId=state.trip?.id;

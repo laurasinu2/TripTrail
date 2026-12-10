@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const s=fs.readFileSync('map-pois.js','utf8');
+const parts=s.slice(s.indexOf('const poiCategories='),s.indexOf('function externalNavLinks('))+s.slice(s.indexOf('function immediateStopFields('),s.indexOf('function openImmediateStop('))+s.slice(s.indexOf('function poiQuery('),s.indexOf('function poiStatus('));
+const helpers=new Function('const clockFields=d=>({date:"2026-12-10",time:"14:46"}),clockISO=f=>f.date+"T"+f.time;'+parts+';return {externalNavigationUrls,immediateStopFields,poiQuery,parsePoiResponse}')();
+assert.match(helpers.externalNavigationUrls({lat:0,lng:2}).google,/destination=0%2C2/);
+assert.match(helpers.externalNavigationUrls({lat:0,lng:2}).waze,/navigate=yes/);
+assert.equal(helpers.externalNavigationUrls({lat:91,lng:2}),null);
+assert.equal(helpers.immediateStopFields({lat:41,lng:2},new Date()).departureAnchor,'2026-12-10T14:46');
+assert.throws(()=>helpers.poiQuery([0,0,50,50],['parking']));
+assert.throws(()=>helpers.poiQuery([41,2,41.1,2.1],['bad']));
+assert.match(helpers.poiQuery([41,2,41.1,2.1],['parking','supermarkets']),/out center 35/);
+const elements=Array.from({length:80},(_,i)=>({type:'node',id:i+1,lat:41,lon:2,tags:{shop:'supermarket'}}));
+assert.equal(helpers.parsePoiResponse({elements},['supermarkets']).length,35);
+assert.equal(helpers.parsePoiResponse({elements},['parking']).length,0);
+console.log('PASS: navigation URLs, departure timestamp, bounded queries and result caps');

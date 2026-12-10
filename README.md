@@ -183,3 +183,8 @@ El antiguo PIN local se ha retirado. Los viajes compartidos mantienen la autenti
 ### Imágenes del mapa y política de OpenStreetMap
 
 Las teselas de `tile.openstreetmap.org` requieren un Referer HTTP válido. La aplicación usa `strict-origin-when-cross-origin`: las solicitudes externas HTTPS incluyen el origen de GitHub Pages, pero no la ruta ni los parámetros de invitación. No usar `no-referrer` ni `same-origin` como política global. El navegador gestiona la caché HTTP de teselas; el service worker no intercepta solicitudes externas. Consultar https://operations.osmfoundation.org/policies/tiles/ si el proveedor continúa bloqueando la carga. No intentar eludir bloqueos; revisar las condiciones del proveedor.
+
+
+### Capas de puntos de interés e Ir ahora
+
+Capas opcionales apagadas inicialmente: parkings, picos, esquí, pueblos, supermercados, gasolineras y miradores. La consulta manual de una zona visible pequeña (zoom mínimo 12) usa Overpass público con máximo 35 resultados por categoría, caché temporal, intervalo mínimo 20 segundos y pausa ante límites. No hay consultas al desplazar el mapa. Los centros de vías/relaciones son aproximados; comprobar accesos. Fuente: OpenStreetMap. Google Maps/Waze reciben únicamente coordenadas del destino. Ir ahora crea o actualiza una parada con salida en la hora local de creación para administradores; miembros envían una propuesta fechada pendiente de autorización. La estimación ORS parte de la parada anterior, no de la ubicación GPS. Las capas no requieren cambios SQL. Para un volumen público mayor, usar proveedor contratado o instancia propia de Overpass.

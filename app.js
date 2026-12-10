@@ -119,7 +119,7 @@ function fuelEstimate(t=state.trip){const km=totalKm(t), liters=km*(Number(t.car
 function spent(t=state.trip){return t.expenses.reduce((a,e)=>a+Number(e.amount||0),0)}
 function categoryTotals(t=state.trip){const out={};categories.forEach(c=>out[c]=0);t.expenses.forEach(e=>out[e.category]=(out[e.category]||0)+Number(e.amount||0));return out}
 function tripBudget(t=state.trip){const explicit=Number(t.budget||0);const cats=Object.values(t.budgetByCategory||{}).reduce((a,n)=>a+Number(n||0),0);return explicit||cats}
-function nextStop(t=state.trip){if(!t.stops.length)return null;return t.stops.find(s=>!s.done)||t.stops[t.stops.length-1]}
+function nextStop(t=state.trip){if(!t.stops.length)return null;return (typeof clockFields==='function'?t.stops.filter(s=>s.immediateDeparture&&!s.done&&s.departureAnchor?.slice(0,10)===clockFields(new Date()).date).sort((a,b)=>b.departureAnchor.localeCompare(a.departureAnchor))[0]:null)||t.stops.find(s=>!s.done)||t.stops[t.stops.length-1]}
 function normalizeShares(t=state.trip){const people=t.people.filter(p=>!p.inactive);let sum=people.reduce((a,p)=>a+Number(p.share||0),0);if(!sum){people.forEach(p=>p.share=100/people.length);return}people.forEach(p=>p.share=Number(p.share||0)/sum*100)}
 function expensesForSharing(expenses){
   return expenses.map(expense=>{
@@ -327,7 +327,7 @@ async function initMap(){
   state.map=L.map(mapEl,{zoomControl:true}).setView([40.4168,-3.7038],5);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'}).addTo(state.map);
   const pts=[];
-  state.trip.stops.forEach((s,i)=>{if(Number.isFinite(Number(s.lat))&&Number.isFinite(Number(s.lng))){const icon=L.divIcon({className:'',html:`<div class="map-pin${typeof routeAccountColor==='function'&&isShared()?' account-pin':''}" style="--author-color:${typeof routeAccountColor==='function'?routeAccountColor(s.createdBy):'var(--brand)'}">${stopMarkerContent(s,i+1)}</div>`,iconSize:[42,42],iconAnchor:[21,38]});const m=L.marker([s.lat,s.lng],{icon}).addTo(state.map).bindPopup(`<strong>${esc(s.name)}</strong><br>${esc(s.type)}`);pts.push([s.lat,s.lng]);m._ttStopId=s.id;state.markers.push(m)}});
+  state.trip.stops.forEach((s,i)=>{if(Number.isFinite(Number(s.lat))&&Number.isFinite(Number(s.lng))){const icon=L.divIcon({className:'',html:`<div class="map-pin${typeof routeAccountColor==='function'&&isShared()?' account-pin':''}" style="--author-color:${typeof routeAccountColor==='function'?routeAccountColor(s.createdBy):'var(--brand)'}">${stopMarkerContent(s,i+1)}</div>`,iconSize:[42,42],iconAnchor:[21,38]});const m=L.marker([s.lat,s.lng],{icon}).addTo(state.map).bindPopup(()=>typeof stopNavigationPopup==='function'?stopNavigationPopup(s):`<strong>${esc(s.name)}</strong><br>${esc(s.type)}`);pts.push([s.lat,s.lng]);m._ttStopId=s.id;state.markers.push(m)}});
   const cached=state.trip.routeCache?.signature===routeSignature(state.trip)?state.trip.routeCache:null;
   if(cached?.geometry?.length>1) drawRoadGeometry(cached.geometry);
   else if(pts.length>1)state.map.fitBounds(pts,{padding:[35,35]});

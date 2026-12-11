@@ -7,3 +7,6 @@ assert.equal(h('confirmed').name,'Confirmed');assert.equal(h('proposal').id,'pro
 assert.ok(p.includes("'proposal-items':'stop-items'"));assert.ok(s.includes('proposalPackingButton(s)'));assert.ok(s.includes('stopNavigationPopup({...s.stop,id:s.id},true)'));assert.ok(m.includes('packingActivity(stop.id)'));
 assert.ok(sql.includes("s.status='pending'"));assert.ok(sql.includes("old.status='pending' and new.status='rejected'"));assert.ok(sql.includes("jsonb_array_length(links-sid)=0"));
 console.log('PASS: proposal packing resolver and integration wiring; SQL semantics tested separately in supabase/tests/proposal-packing.sql');
+assert.ok(p.includes("if(d.act==='proposal-packing')return openPackingEditor(d.id)"));
+assert.ok(m.includes('proposal?openPackingEditor(stop.id):openStopPackingView(stop.id)'));
+assert.ok(p.includes('El SQL de equipaje de propuestas (v52) no está actualizado'));

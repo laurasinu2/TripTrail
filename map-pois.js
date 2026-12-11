@@ -83,7 +83,7 @@ function stopNavigationPopup(stop,proposal=false){
  if(typeof packingActivity==='function'&&packingActivity(stop.id)){
   const n=packingForStop(stop.id).length,button=routeWorkspaceButton('Equipaje','point-packing');
   button.innerHTML=packingIcon()+(n?' <span>'+n+'</span>':'');button.title='Equipaje'+(n?' ('+n+')':'');button.setAttribute('aria-label',button.title);button.classList.add('point-packing-icon');
-  button.onclick=()=>{state.map?.closePopup?.();openStopPackingView(stop.id)};menu.append(button);
+  button.onclick=()=>{state.map?.closePopup?.();proposal?openPackingEditor(stop.id):openStopPackingView(stop.id)};menu.append(button);
  }
  return appendPointNavigation(menu,stop,proposal?null:stop,!proposal&&!stop.isDeparture&&isTripAdmin());
 }

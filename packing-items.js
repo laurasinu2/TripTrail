@@ -28,7 +28,16 @@ async function groupPackingWrite(action,payload){
  const t=state.trip,actor=account.user?.id,key=packingCatalogKey(t);
  if(!await loadPackingCatalog(t))throw new Error('Aplica primero el SQL de equipaje compartido o actualiza la conexión.');
  if(account.user?.id!==actor||state.trip?.id!==t.id)throw new Error('El viaje ha cambiado.');
- const data=await checked(account.client.rpc('tt_packing_group',{t:t.id,action,payload}));
+ let data;
+ try{data=await checked(account.client.rpc('tt_packing_group',{t:t.id,action,payload}))}
+ catch(error){
+  if(action==='proposal-items'){
+   const message=error.message||String(error);
+   if(/unsupported packing action|activity no longer exists|could not find the function|schema cache/i.test(message)||error.code==='PGRST202')throw new Error('El SQL de equipaje de propuestas (v52) no está actualizado en Supabase. Ejecuta supabase/add-proposal-packing.sql y vuelve a intentarlo. Detalle: '+message);
+   throw new Error('No se pudo guardar el equipaje de la propuesta: '+message);
+  }
+  throw error;
+ }
  if(account.user?.id!==actor)return;
  if(!validPackingCatalog(data))throw new Error('Respuesta de equipaje inválida. Actualiza el viaje.');
  clearPackingCatalog();packingCatalogCache.set(key,data);
@@ -183,9 +192,15 @@ function openPackingItemEditor(id){
  bindPackingScopeHint($('#packing-container-select'),'packing-item-scope-hint');
  a.cancel.onclick=closeModal;a.save.onclick=()=>accountTask(a.save,async()=>{if(state.trip?.id!==trip)throw new Error('El viaje ha cambiado.');await editPacking('item-edit',{id,title:$('#packing-title').value.trim(),containerId:$('#packing-container-select').value||null,scope:packingReadScope('packing-item-scope')});closeModal();render()});
 }
-function openPackingEditor(stopId=null,containerId=null){
- if(isShared()&&!packingCatalogFor(state.trip))return accountTask(null,async()=>{if(!await loadPackingCatalog(state.trip,true))throw new Error('No se pudo cargar el catálogo de equipaje compartido.');openPackingEditor(stopId,containerId)});
- const trip=state.trip.id,stop=packingActivity(stopId);if(stopId&&!stop)throw new Error('La actividad ya no existe.');
+async function openPackingEditor(stopId=null,containerId=null){
+ // Fetch outside accountTask: the dialog must not inherit the global busy lock.
+ const tripId=state.trip?.id,actor=account.user?.id;
+ if(!tripId)return;
+ if(isShared()&&!packingCatalogFor(state.trip)){
+  if(!await loadPackingCatalog(state.trip,true)){alert(packingCatalogError()||'No se pudo cargar el catálogo de equipaje compartido.');return}
+  if(state.trip?.id!==tripId||account.user?.id!==actor)return;
+ }
+ const trip=state.trip.id,stop=packingActivity(stopId);if(stopId&&!stop){alert('La actividad ya no está disponible. Actualiza el viaje.');return}
  const groups=packingGroups(),catalog=groups.map(g=>{
   const rows=packingItems().filter(i=>packingContainerId(i)===g.id);
   if(!rows.length)return '';
@@ -204,6 +219,7 @@ function openPackingEditor(stopId=null,containerId=null){
   const titles=[...new Set($('#packing-names').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))],cid=$('#packing-container-select').value||null;
   if((!stop&&!titles.length)||titles.length>50||titles.some(x=>x.length>160))throw new Error('Añade entre 1 y 50 objetos de hasta 160 caracteres.');
   const rows=titles.map(title=>({id:uid(),title}));
+  if(stopId&&!packingActivity(stopId))throw new Error('La actividad ya no está disponible. Actualiza el viaje.');
   await editPacking(stop?(stop.packingProposal?'proposal-items':'stop-items'):'add-items',{stopId:stop?.id||null,containerId:cid,scope:packingReadScope('packing-new-scope'),selectedIds:Array.from(document.querySelectorAll('[data-packing-select]')).filter(i=>i.checked).map(i=>i.dataset.packingSelect),items:rows});
   closeModal();render();
  });
@@ -297,7 +313,7 @@ bindCommon=function(){
 };
 const actionWithoutPacking=handleAction;
 handleAction=async function(d){
- if(d.act==='proposal-packing')return openStopPackingView(d.id);
+ if(d.act==='proposal-packing')return openPackingEditor(d.id);
  if(d.act==='refresh-packing-catalog')return accountTask(null,async()=>{await loadPackingCatalog(state.trip,true);render()});
  if(d.act==='reorganize-packing')return openPackingReorganizer();
  if(['add-packing','stop-packing','add-container-item'].includes(d.act))return openPackingEditor(d.act==='stop-packing'?d.id:null,d.act==='add-container-item'?d.id:null);

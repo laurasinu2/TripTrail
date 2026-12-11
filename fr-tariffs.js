@@ -5,6 +5,7 @@ const FR_TARIFF_SOURCES=[
 ];
 const FR_STATION_SOURCE='https://www.data.gouv.fr/api/1/datasets/r/1fe9691f-dfd6-4ffb-89f2-5fbf42d47530';
 const FR_CACHE='triptrail-france-catalog-2026-v1';
+const FR_LOCAL_FILES={'APRR':'aprr-2026-02.csv','AREA':'area-2026-02.csv','stations':'stations-2025.csv'};
 const frCatalog={tables:new Map(),stations:[],loaded:false,pending:null,errors:[]};
 const frRouteQuotes=new Map();
 function frName(s){return String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/^(?:GARE DE PEAGE (?:DE |DU |DES )?|PEAGE (?:DE |DU |DES )?)/,'').replace(/[^A-Z0-9]+/g,' ').trim()}
@@ -57,13 +58,15 @@ function frParseStations(text){
  for(const row of rows){const name=frName(row.nomgare),coord=frLambert93(frNumber(row.x),frNumber(row.y));if(name&&coord)result.push({name,display:row.nomgare,coord,road:row.route||'',side:row.cote||'',type:row.typegare_lib||''})}
  if(!result.length)throw new Error('No se encontraron estaciones con coordenadas válidas.');return result;
 }
-async function frGetText(url,validator){
+async function frGetText(url,validator,localFile=null){
  // Read immutable snapshot in browser CacheStorage; do not cache corrupt or failed downloads.
  const cache=typeof caches!=='undefined'?await caches.open(FR_CACHE).catch(()=>null):null;
  if(cache){const old=await cache.match(url);if(old)try{return validator(await old.text())}catch{await cache.delete(url)}}
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
  try{
-  const response=await fetch(url,{credentials:'omit',signal:controller.signal});
+  let response;
+  if(localFile)try{const local=await fetch('./data/fr-tariffs/'+localFile,{credentials:'same-origin',signal:controller.signal});if(local.ok&&!/text\/html/i.test(local.headers.get('Content-Type')||''))response=local}catch{}
+  if(!response)response=await fetch(url,{credentials:'omit',signal:controller.signal});
   if(!response.ok)throw new Error('HTTP '+response.status);
   const bytes=await response.arrayBuffer();if(bytes.byteLength>6000000)throw new Error('Archivo demasiado grande.');
   let text=new TextDecoder('utf-8').decode(bytes);if(text.includes('\uFFFD'))text=new TextDecoder('windows-1252').decode(bytes);
@@ -77,8 +80,8 @@ async function frLoadCatalog(){
  if(frCatalog.pending)return frCatalog.pending;
  frCatalog.pending=(async()=>{
   frCatalog.errors=[];
-  const jobs=FR_TARIFF_SOURCES.filter(s=>!frCatalog.tables.has(s.id)).map(async s=>{try{frCatalog.tables.set(s.id,await frGetText(s.url,text=>frParseTariffs(text,s)))}catch(e){frCatalog.errors.push(s.id+': '+(e.message||'Descarga no disponible'))}});
-  if(!frCatalog.stations.length)jobs.push((async()=>{try{frCatalog.stations=await frGetText(FR_STATION_SOURCE,frParseStations)}catch(e){frCatalog.errors.push('Estaciones: '+(e.message||'Descarga no disponible'))}})());
+  const jobs=FR_TARIFF_SOURCES.filter(s=>!frCatalog.tables.has(s.id)).map(async s=>{try{frCatalog.tables.set(s.id,await frGetText(s.url,text=>frParseTariffs(text,s),FR_LOCAL_FILES[s.id]))}catch(e){frCatalog.errors.push(s.id+': '+(e.message||'Descarga no disponible'))}});
+  if(!frCatalog.stations.length)jobs.push((async()=>{try{frCatalog.stations=await frGetText(FR_STATION_SOURCE,frParseStations,FR_LOCAL_FILES.stations)}catch(e){frCatalog.errors.push('Estaciones: '+(e.message||'Descarga no disponible'))}})());
   await Promise.all(jobs);frCatalog.loaded=frCatalog.tables.size===FR_TARIFF_SOURCES.length&&frCatalog.stations.length>0;
   return frCatalog;
  })();
@@ -136,22 +139,74 @@ function frRouteEstimates(t,records,tables,stations,vehicleClass){
    const tariff=frCatalogLookup(tables,a,b,vehicleClass,date,at(exit._start)-at(entry._start));
    if(!tariff)continue;
    used.add(entry.osm_id);used.add(exit.osm_id);
-   results.push({...tariff,legKey:leg.legKey,entryId:entry.osm_id,exitId:exit.osm_id,date,currency:'EUR'});
+   results.push({...tariff,legKey:leg.legKey,entryId:entry.osm_id,exitId:exit.osm_id,sectionStart:section.start,sectionEnd:section.end,entryCoord:[entry.longitude,entry.latitude],exitCoord:[exit.longitude,exit.latitude],date,currency:'EUR'});
   }
  }
  return results;
 }
+// Candidate stations from the public station catalogue when Overpass cannot match a booth.
+// Restrict to a 2 km boundary window and <=35 m from the actual route; retain ambiguity.
+function frNearestPosition(geometry,coord,at,lo,hi){
+ if(!tollValidCoord(coord))return null;
+ const xscale=111195*Math.cos(coord[1]*Math.PI/180),yscale=111195;
+ let best=null;
+ for(let i=1;i<geometry.length;i++){
+  if(at(i)<lo||at(i-1)>hi)continue;
+  const a=geometry[i-1],b=geometry[i];if(!tollValidCoord(a)||!tollValidCoord(b))continue;
+  const x=(a[0]-coord[0])*xscale,y=(a[1]-coord[1])*yscale,dx=(b[0]-a[0])*xscale,dy=(b[1]-a[1])*yscale;
+  const f=Math.max(0,Math.min(1,-(x*dx+y*dy)/(dx*dx+dy*dy||1))),position=i-1+f,distance=Math.hypot(x+f*dx,y+f*dy);
+  if(at(position)<lo||at(position)>hi||distance>35)continue;
+  if(!best||distance<best.distance)best={position,distance};
+ }
+ return best;
+}
+function frBoundaryCandidates(leg,stations,tables,at,section,side){
+ const position=side==='entry'?section.start:section.end,boundary=at(position),coord=leg.geometry[position],names=new Map();
+ if(!tollValidCoord(coord)||!Number.isFinite(boundary))return [];
+ // Bounding distance avoids scanning every route segment for distant stations.
+ for(const station of stations){
+  if(!tables.some(table=>table.names.has(station.name))||tollDistanceM(coord,station.coord)>2200)continue;
+  const near=frNearestPosition(leg.geometry,station.coord,at,boundary-2,boundary+2);
+  if(!near)continue;
+  const old=names.get(station.name);
+  if(!old||near.distance<old.distance)names.set(station.name,{name:station.name,coord:station.coord,...near});
+ }
+ return [...names.values()];
+}
+function frStationCandidates(t,records,tables,stations,vehicleClass,confirmed=[]){
+ const result=[];
+ if(routeProfile(t)!=='driving-car'||!stations.length||!tables.length)return result;
+ for(const [i,leg] of (t.routeCache?.legs||[]).entries()){
+  if(!leg.geometry?.length)continue;
+  const date=t.stops[i+1]?.date||t.stops[i]?.date||t.startDate||'',at=frRouteKm(leg.geometry);
+  for(const section of leg.tollSections||[]){
+   if(!leg.countryRanges?.some(c=>c[2]===70&&section.start>=c[0]&&section.end<=c[1]))continue;
+   if(confirmed.some(m=>m.legKey===leg.legKey&&m.sectionStart===section.start&&m.sectionEnd===section.end))continue;
+   if(records.some(r=>r.legKey===leg.legKey&&r.raw_charge&&Number.isFinite(r._start)&&at(r._start)>=at(section.start)-.7&&at(r._start)<=at(section.end)+.7))continue;
+   const entries=frBoundaryCandidates(leg,stations,tables,at,section,'entry'),exits=frBoundaryCandidates(leg,stations,tables,at,section,'exit'),possible=[];
+   // Require unique entrance AND exit names, not merely a cheapest plausible price.
+   if(entries.length!==1||exits.length!==1)continue;
+   const a=entries[0],b=exits[0];if(a.position>=b.position||a.name===b.name)continue;
+   const tariff=frCatalogLookup(tables,a.name,b.name,vehicleClass,date,at(b.position)-at(a.position));
+   if(tariff)possible.push({...tariff,legKey:leg.legKey,sectionStart:section.start,sectionEnd:section.end,entryCoord:a.coord,exitCoord:b.coord,date,currency:'EUR',candidate:true});
+   if(possible.length===1)result.push(possible[0]);
+  }
+ }
+ return result;
+}
+
 function frHasRoute(t){return routeProfile(t)==='driving-car'&&(t.routeCache?.legs||[]).some(l=>l.countryRanges?.some(c=>c[2]===70)&&l.hasTolls)}
-function frVehicleClass(){return Number(document.getElementById('fr-toll-class')?.value||1)}
+const frSelectedClasses=new Map();
+function frVehicleClass(t=state.trip){return Number(document.getElementById('fr-toll-class')?.value||frSelectedClasses.get(t?.id)||frCurrent(t)?.vehicleClass||1)}
 function frQuoteKey(t){return quoteKey(t)+'|'+JSON.stringify(t.stops.map(s=>s.date||''))}
 function frCurrent(t=state.trip){return t?frRouteQuotes.get(frQuoteKey(t))||null:null}
 async function frRefreshEstimate(t,records,vehicleClass){
  if(!frHasRoute(t))return;
- const key=frQuoteKey(t),actor=account.user?.id;
+ const key=frQuoteKey(t),actor=account.user?.id;frSelectedClasses.set(t.id,vehicleClass);
  await frLoadCatalog();
  if(state.trip?.id!==t.id||account.user?.id!==actor||frQuoteKey(state.trip)!==key)return;
- const matches=frRouteEstimates(t,records,[...frCatalog.tables.values()],frCatalog.stations,vehicleClass);
- frRouteQuotes.set(key,{matches,vehicleClass,loaded:[...frCatalog.tables.keys()],errors:[...frCatalog.errors]});
+ const tables=[...frCatalog.tables.values()],matches=frRouteEstimates(t,records,tables,frCatalog.stations,vehicleClass),candidates=frStationCandidates(t,records,tables,frCatalog.stations,vehicleClass,matches);
+ frRouteQuotes.set(key,{matches,candidates,vehicleClass,loaded:[...frCatalog.tables.keys()],errors:[...frCatalog.errors],stationCount:frCatalog.stations.length});
 }
 function frTollRecordDetails(record,t=state.trip){
  const q=frCurrent(t);if(!record||!q)return null;
@@ -160,14 +215,11 @@ function frTollRecordDetails(record,t=state.trip){
  return {...match,isExit:match.exitId===record.osm_id};
 }
 function frTollSummaryHTML(t){
- if(!frHasRoute(t))return '';
- const q=frCurrent(t),sum=q?.matches.reduce((n,m)=>n+Math.round(m.price*100),0)/100;
- return '<section class="fr-tariff-summary"><strong>Tarifas de Francia · APRR / AREA</strong><p class="small muted">Solo coincidencias verificadas por entrada, salida, distancia y fecha. No sumar al total OSM: pueden solaparse.</p><label class="field">Clase francesa del vehículo<select id="fr-toll-class">'+[[1,'1 · Turismo'],[2,'2 · Intermedio'],[3,'3 · Pesado 2 ejes'],[4,'4 · Pesado 3+ ejes'],[5,'5 · Moto']].map(([v,n])=>'<option value="'+v+'" '+((q?.vehicleClass||1)===v?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+(q?'<p><strong>'+(q.matches.length?priceText(sum,'EUR')+' · '+q.matches.length+' trayectos identificados':'Sin parejas identificadas')+'</strong></p><p class="small muted">Subtotal parcial, no es el coste total del viaje. '+esc(q.loaded.join(' / ')||'Sin catálogos descargados')+'.</p>'+q.matches.map(m=>'<div class="fr-tariff-row">'+esc(m.from+' → '+m.to)+' <strong>'+esc(priceText(m.price,'EUR'))+'</strong><small>'+esc(m.source.id+' · tarifa desde '+m.source.validFrom)+'</small></div>').join('')+(q.errors.length?'<p class="small muted">'+esc(q.errors.join(' · '))+'</p>':''):'')+'<button type="button" class="btn" data-act="fr-tariff-lookup">Catálogo y búsqueda manual</button></section>';
+ const eligible=frHasRoute(t),q=frCurrent(t),sum=q?.matches.reduce((n,m)=>n+Math.round(m.price*100),0)/100;
+ return '<section class="fr-tariff-summary"><strong>Tarifas de Francia · APRR / AREA</strong><p class="small muted">APRR/AREA, no cobertura nacional. No sumar al total OSM: pueden solaparse.</p><label class="field">Clase francesa del vehículo<select id="fr-toll-class">'+[[1,'1 · Turismo'],[2,'2 · Intermedio'],[3,'3 · Pesado 2 ejes'],[4,'4 · Pesado 3+ ejes'],[5,'5 · Moto']].map(([v,n])=>'<option value="'+v+'" '+((frSelectedClasses.get(t.id)||q?.vehicleClass||1)===v?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+(q?'<p><strong>'+(q.matches.length?priceText(sum,'EUR')+' · '+q.matches.length+' trayectos identificados':'Sin parejas identificadas')+'</strong></p><p class="small muted">Subtotal parcial, no es el coste total del viaje. '+esc(q.loaded.join(' / ')||'Sin catálogos descargados')+'.</p>'+q.matches.map(m=>'<div class="fr-tariff-row">'+esc(m.from+' → '+m.to)+' <strong>'+esc(priceText(m.price,'EUR'))+'</strong><small>'+esc(m.source.id+' · tarifa desde '+m.source.validFrom)+'</small></div>').join('')+(q.candidates?.length?'<p class="small muted">Posibles parejas según la geometría (sin confirmar cabinas; no incluidas en el subtotal):</p>'+q.candidates.map(m=>'<div class="fr-tariff-row">'+esc(m.from+' → '+m.to)+' <strong>'+esc(priceText(m.price,'EUR'))+'</strong><small>Estimación provisional · '+esc(m.source.id)+'</small></div>').join(''):'')+'<p class="small muted">'+(q.stationCount||0)+' estaciones cargadas.</p>'+(q.errors.length?'<p class="small muted">'+esc(q.errors.join(' · '))+'</p>':''):'')+(eligible?'<button type="button" class="btn" data-act="fr-tariff-calculate">Calcular tarifas francesas</button>':'<p class="small muted">No hay tramo francés de pago identificado. Si faltan países en los datos ORS, actualiza travel-api y recalcula Carreteras.</p>')+'<button type="button" class="btn" data-act="fr-tariff-lookup">Catálogo y búsqueda manual</button></section>';
 }
 async function openFrenchTariffCatalog(){
  const tripId=state.trip?.id,actor=account.user?.id;
- await frLoadCatalog();
- if(state.trip?.id!==tripId||account.user?.id!==actor)return;
  const a=modal('Tarifas francesas','<p class="small muted">APRR/AREA, matrices 01/02/2026, transcritas por Pierlou Ramade (Licence Ouverte 2.0). Estaciones: Ministerio francés de Transición Ecológica, ODC-BY, 2025. No se incluyen todavía VINCI ni Sanef.</p><div class="field"><label>Catálogo</label><select id="fr-catalog">'+FR_TARIFF_SOURCES.map(s=>'<option value="'+s.id+'">'+s.id+'</option>').join('')+'</select></div><div id="fr-catalog-status" class="small muted"></div><div class="form-grid"><label class="field">Entrada<select id="fr-from"></select></label><label class="field">Salida<select id="fr-to"></select></label><label class="field">Clase<select id="fr-lookup-class">'+[1,2,3,4,5].map(i=>'<option value="'+i+'">'+i+'</option>').join('')+'</select></label><label class="field">Fecha<input type="date" id="fr-date" value="'+esc(state.trip.startDate||state.trip.stops[0]?.date||'')+'"></label></div><div id="fr-lookup-result" class="notice" role="status">Selecciona entrada y salida.</div><details><summary>Importar CSV si falla la descarga</summary><p class="small muted">Descarga el archivo correcto de febrero de 2026 y selecciónalo aquí. No se sube a ningún servidor.</p>'+FR_TARIFF_SOURCES.map(s=>'<p><a target="_blank" rel="noopener noreferrer" href="'+s.url+'">Descargar CSV '+s.id+'</a></p>').join('')+'<input type="file" id="fr-import" accept=".csv,text/csv"><p><a target="_blank" rel="noopener noreferrer" href="'+FR_STATION_SOURCE+'">Descargar estaciones oficiales</a></p><input type="file" id="fr-import-stations" accept=".csv,text/csv"></details><p><a href="https://www.data.gouv.fr/datasets/tarifs-autoroutes-aprr" target="_blank" rel="noopener noreferrer">Fuente y licencia de tarifas</a> · <a href="https://www.data.gouv.fr/datasets/gares-de-peage-du-reseau-routier-national-concede" target="_blank" rel="noopener noreferrer">Fuente de estaciones</a></p>',[{id:'close',label:'Cerrar'},{id:'calculate',label:'Buscar precio',class:'primary'}]);
  const update=()=>{
   const table=frCatalog.tables.get($('#fr-catalog').value),options='<option value="">Selecciona estación</option>'+[...(table?.names||[])].sort((a,b)=>a[1].localeCompare(b[1],'fr')).map(([id,name])=>'<option value="'+esc(id)+'">'+esc(name)+'</option>').join('');
@@ -184,4 +236,6 @@ async function openFrenchTariffCatalog(){
  $('#fr-import').onchange=e=>{const source=FR_TARIFF_SOURCES.find(s=>s.id===$('#fr-catalog').value);if(source)importFile(e.currentTarget,source.url,text=>frParseTariffs(text,source),table=>frCatalog.tables.set(source.id,table))};
  $('#fr-import-stations').onchange=e=>importFile(e.currentTarget,FR_STATION_SOURCE,frParseStations,stations=>frCatalog.stations=stations);
  a.close.onclick=closeModal;update();
+ $('#fr-catalog-status').textContent='Cargando catálogos…';
+ await frLoadCatalog();if(state.trip?.id!==tripId||account.user?.id!==actor||!document.getElementById('fr-catalog')||!a.close.isConnected)return;update();if(frCatalog.errors.length)$('#fr-catalog-status').textContent+=' '+frCatalog.errors.join(' · ');
 }

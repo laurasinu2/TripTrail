@@ -1,5 +1,5 @@
-const CACHE='triptrail-v59';
-const CORE=['./','./index.html','./styles.css?v=59','./app.js?v=59','./accounts.js?v=59','./route-suggestions.js?v=59','./trip-cars.js?v=59','./expense-bills.js?v=59','./routing-options.js?v=59','./fr-tariffs.js?v=59','./packing-items.js?v=59','./itinerary-times.js?v=59','./proposal-routing.js?v=59','./route-layout.js?v=59','./map-pois.js?v=59','./supabase-config.js?v=59','./manifest.webmanifest','./icon.svg','./assets/logo/logo.png'];
+const CACHE='triptrail-v60';
+const CORE=['./','./index.html','./styles.css?v=60','./app.js?v=60','./accounts.js?v=60','./route-suggestions.js?v=60','./trip-cars.js?v=60','./expense-bills.js?v=60','./routing-options.js?v=60','./fr-tariffs.js?v=60','./packing-items.js?v=60','./itinerary-times.js?v=60','./proposal-routing.js?v=60','./route-layout.js?v=60','./map-pois.js?v=60','./supabase-config.js?v=60','./manifest.webmanifest','./icon.svg','./assets/logo/logo.png'];
 
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(CORE)).then(()=>self.skipWaiting()));
@@ -8,7 +8,7 @@ self.addEventListener('install',event=>{
 self.addEventListener('activate',event=>{
   event.waitUntil(
     caches.keys()
-      .then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key))))
+      .then(keys=>Promise.all(keys.filter(key=>key!==CACHE&&key.startsWith('triptrail-v')).map(key=>caches.delete(key))))
       .then(()=>self.clients.claim())
   );
 });

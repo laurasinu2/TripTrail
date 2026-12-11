@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const src=fs.readFileSync('fr-tariffs.js','utf8');
 const distance=(a,b)=>Math.hypot((a[0]-b[0])*100000,(a[1]-b[1])*100000);
-const h=new Function('tollDistanceM','tollValidCoord','routeProfile',src+';return {frCSV,frParseTariffs,frParseStations,frLambert93,frCatalogLookup,frRouteEstimates,FR_TARIFF_SOURCES}')(distance,p=>p.every(Number.isFinite),()=> 'driving-car');
+const h=new Function('tollDistanceM','tollValidCoord','routeProfile',src+';return {frCSV,frParseTariffs,frParseStations,frLambert93,frCatalogLookup,frRouteEstimates,frStationCandidates,FR_TARIFF_SOURCES}')(distance,p=>p.every(Number.isFinite),()=> 'driving-car');
 const source=h.FR_TARIFF_SOURCES[0],csv='gare_entree;gare_sortie;distance_tarifaire_km;tarif_classe_1;tarif_classe_2;tarif_classe_3;tarif_classe_4;tarif_classe_5\n"ALPHA";BÊTA;10;12,50;20;30;40;5\nBÊTA;ALPHA;10;13;21;31;41;6';
 const table=h.frParseTariffs(csv,source);
 assert.equal(h.frCatalogLookup([table],'Alpha','Bêta',1,'2026-12-20',10).price,12.5);
@@ -23,3 +23,12 @@ assert.equal(h.frRouteEstimates(t,[...records,rec('3','Other',1,2.05)],[table],[
 assert.equal(h.frRouteEstimates(t,[records[0]],[table],[],1).length,0);
 assert.equal(h.frRouteEstimates({...t,routeCache:{legs:[{...leg,countryRanges:[[0,2,193]]}]}},records,[table],[],1).length,0);
 console.log('PASS: CSV dialects, directed pairs, conflicting prices, validity, classes, geographic conversion and conservative route matching');
+
+const catalogStations=[{name:'ALPHA',coord:[2,46]},{name:'BETA',coord:[2.1,46]}];
+const candidate=h.frStationCandidates(t,[],[table],catalogStations,1);
+assert.equal(candidate.length,1);assert.equal(candidate[0].candidate,true);assert.equal(candidate[0].price,12.5);
+assert.equal(h.frStationCandidates(t,records,[table],catalogStations,1,est).length,0);
+assert.equal(h.frStationCandidates(t,[],[table],[{name:'ALPHA',coord:[2,46.01]},catalogStations[1]],1).length,0);
+assert.ok(fs.readFileSync('tools/package-pages.mjs','utf8').includes("'fr-tariffs.js'"));
+assert.ok(fs.readFileSync('sw.js','utf8').includes("key.startsWith('triptrail-v')"));
+console.log('PASS: independent geometric candidates, no double count, packaging and cache retention');

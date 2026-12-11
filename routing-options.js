@@ -50,16 +50,19 @@ function quoteSummary(results){
 }
 async function requestTollPrices(){
  const t=state.trip,actor=account.user?.id,signature=routeSignature(t),cache=t.routeCache;if(cache?.signature!==signature)throw new Error('Calcula primero la ruta con ORS.');
- const existing=currentQuote(t);if(existing&&!existing.displayOnly)return;
+ const existing=currentQuote(t);if(existing&&!existing.displayOnly){if(typeof frRefreshEstimate==='function'){await frRefreshEstimate(t,existing.records||[],frVehicleClass());render()}return;}
  const start=t.stops[0],last=t.stops.at(-1),journey={start:(stopScheduleKey(start)||t.startDate+'T00:00')+':00',end:(stopScheduleKey(last)||t.endDate+'T23:59')+':00'};
  const vehicle={type:'car',class:$('#toll-vehicle-class')?.value||'standard',payment:$('#toll-payment')?.value||'cash'};
  for(const [id,key] of [['toll-height','height'],['toll-weight','grossWeight'],['toll-axles','axleCount'],['toll-trailers','trailerCount']])if($('#'+id)?.value)vehicle[key]=Number($('#'+id).value);
+ const frenchClass=typeof frVehicleClass==='function'?frVehicleClass():1;
  const results=[];
  for(let i=0;i<cache.legs.length;i++){if(account.user?.id!==actor||state.trip?.id!==t.id||routeSignature(state.trip)!==signature)return;const result=await travelAPI('osm-tolls',{token:cache.legs[i].token,vehicle,journey,departure:(stopScheduleKey(t.stops[i])||journey.start.slice(0,16))+':00'});results.push({...result,records:(result.records||[]).map(record=>({...record,legKey:cache.legs[i].legKey}))})}
  if(account.user?.id!==actor||state.trip?.id!==t.id||routeSignature(state.trip)!==signature)return;
  const expiry=Math.min(Date.now()+300000,...results.map(r=>Date.parse(r.expires_at)||Date.now()+60000));
  if(expiry<=Date.now()){results.forEach(r=>{delete r.records});throw new Error('El proveedor no permite conservar esta tarifa. Toll price unavailable.')}
  const key=quoteKey(t);routeQuotes.set(key,{...quoteSummary(results),vehicle,displayOnly:results.some(r=>r.display_only),expires:expiry});
+ if(typeof frRefreshEstimate==='function')await frRefreshEstimate(t,results.flatMap(q=>q.records||[]),frenchClass);
+ if(account.user?.id!==actor||state.trip?.id!==t.id||routeSignature(state.trip)!==signature)return;
  setTimeout(()=>{if(routeQuotes.get(key)?.expires===expiry){routeQuotes.delete(key);if(state.trip?.id===t.id&&state.tab==='ruta')render()}},Math.max(1,expiry-Date.now()));render();
 }
 // Route markers use already cached ORS geometry; tariff retrieval is independent.
@@ -207,6 +210,7 @@ function tollMarkerPopup(point){
  const heading=document.createElement('strong');heading.textContent=record?.toll_name||point.name||'Peaje';root.append(heading);
  const context=document.createElement('div');context.className='small muted';context.textContent=point.onRoute===false?'Punto de peaje cartografiado':point.kind==='booth'?(record?.toll_type==='gantry'?'Peaje electrónico · en tu ruta':record?.toll_type==='booth'?'Cabina de peaje · en tu ruta':record?.toll_type==='tunnel'?'Túnel de pago · en tu ruta':record?.toll_type==='bridge'?'Puente de pago · en tu ruta':'Punto de pago · en tu ruta'):point.name+' · en tu ruta (límite ORS, no necesariamente una cabina física)';root.append(context);
  const amount=document.createElement('p');amount.className='toll-map-price';amount.textContent=record&&record.price!=null&&Number.isFinite(Number(record.price))?priceText(record.price,record.currency):'Precio no disponible';root.append(amount);
+ const france=typeof frTollRecordDetails==='function'?frTollRecordDetails(record):null;if(france){const tariff=document.createElement('p');tariff.textContent=(france.isExit?priceText(france.price,'EUR')+' · cobro del recorrido':'Entrada · tarifa del recorrido '+priceText(france.price,'EUR')+' (no sumar otra vez)')+' · '+france.source.id+' · clase '+france.vehicleClass;root.append(tariff)}
  if(record?.raw_charge){const note=document.createElement('small');note.textContent='Tarifa OSM: '+record.raw_charge;root.append(note)}
  if(point.onRoute!==false&&!record&&typeof currentQuote==='function'&&!currentQuote()&&!point.preview){
   const button=document.createElement('button');button.type='button';button.className='mini-btn';button.textContent='Consultar tarifas de la ruta';button.onclick=()=>accountTask(button,requestTollPrices);root.append(button);
@@ -238,6 +242,8 @@ function tollWarnings(t=state.trip){
  const passes=vignettePlan(t,cache.legs||[]);if(passes.length)html+='<div class="vignette-summary">'+passes.map(p=>'<p><strong>Viñeta de '+esc(p.rule.name)+'</strong> · '+(p.owned?'Ya adquirida':p.price===null?'Precio pendiente':esc(priceText(p.price,p.currency)))+'<br><small>Una vez por periodo; no sumar como peaje por tramo.</small></p>').join('')+'</div>';if(cache.legs?.some(l=>!l.countryRanges?.length||!l.wayCategoryRanges?.length))html+='<p class="small muted">Información de países incompleta. Recalcula Carreteras tras actualizar travel-api.</p>';
  if(q?.records?.length)html+=`<details><summary>Desglose (${q.records.length})</summary>${q.records.filter(r=>!cache.legs?.some(l=>l.legKey===r.legKey&&vignetteTollRecord(r,l))).map(r=>`<p>${esc(r.toll_name)}: ${esc(priceText(r.price,r.currency))}<br><small>${esc(new Date(r.last_fetched_at).toLocaleString('es-ES'))} \u00b7 ${esc(r.osm_type)} ${esc(r.osm_id)}</small></p>`).join('')}</details>`;
  if(!q&&!cache.confirmedTollFree)html+='<p>Consulta las tarifas disponibles para esta ruta.</p><button class="btn" data-act="price-tolls">Consultar precios</button>';
+ if(typeof frTollSummaryHTML==='function')html+=frTollSummaryHTML(t);
+ if(typeof frHasRoute==='function'&&frHasRoute(t)&&q)html+='<button type="button" class="btn" data-act="price-tolls">Recalcular tarifas francesas</button>';
  if(q&&['unpriced','unknown'].includes(q.status))html+='<p>No hay tarifas verificadas disponibles para este recorrido. OpenStreetMap puede identificar peajes sin registrar su precio.</p>';
  if(!passes.length&&q?.knownTotal>0)html+=`<p>Ahorro potencial evitando todos los cargos conocidos: hasta ${esc(priceText(q.knownTotal,q.currency))}. Confirma la alternativa sin peajes.</p>`;
  return html;
@@ -259,8 +265,9 @@ async function showTravelUsage(){
 }
 const actionWithoutTravel=handleAction;
 handleAction=async function(d){
- if(!['apply-toll-options','price-tolls','free-route','route-alternatives','travel-usage'].includes(d.act))return actionWithoutTravel(d);
+ if(!['apply-toll-options','price-tolls','free-route','route-alternatives','travel-usage','fr-tariff-lookup'].includes(d.act))return actionWithoutTravel(d);
  return accountTask($(`[data-act="${d.act}"]`),async()=>{
+  if(d.act==='fr-tariff-lookup')return openFrenchTariffCatalog();
   if(d.act==='travel-usage')return showTravelUsage();
   if(d.act==='price-tolls')return requestTollPrices();
   if(d.act==='route-alternatives')return openRouteAlternatives();
@@ -285,7 +292,7 @@ const mapWithoutTravel=initMap;
 initMap=async function(){const element=$('#map'),tripId=state.trip?.id;await mapWithoutTravel();if(!state.map||$('#map')!==element||!element?.isConnected||state.trip?.id!==tripId)return;drawTollMapMarkers(state.map,state.trip)};
 recalculateRoadRoute=async function(force=false){const t=state.trip;if(t.stops.length<2)return;const signature=routeSignature(t),status=$('#routeStatus');if(status)status.textContent='Calculando ruta ORS\u2026';try{await fetchRoadRoute(t,{force});if(state.trip?.id===t.id&&routeSignature(state.trip)===signature)render()}catch(error){if(state.trip?.id!==t.id||routeSignature(state.trip)!==signature)return;if(status?.isConnected){status.className='route-status warn';status.textContent=error.message}const advice=$('.map-toll-advice');if(advice)advice.textContent='No hay una ruta ORS actualizada. El mapa y las paradas siguen disponibles.'}};
 const resetWithoutTravel=resetAccount;
-resetAccount=async function(user){routeQuotes.clear();usageAdmin=false;await resetWithoutTravel(user);if(account.user){const actor=account.user.id;try{const result=await travelAPI('capabilities');if(account.user?.id===actor)usageAdmin=result.usageAdmin===true}catch{}if(account.user?.id===actor)render()}};
+resetAccount=async function(user){routeQuotes.clear();if(typeof frRouteQuotes!=='undefined')frRouteQuotes.clear();usageAdmin=false;await resetWithoutTravel(user);if(account.user){const actor=account.user.id;try{const result=await travelAPI('capabilities');if(account.user?.id===actor)usageAdmin=result.usageAdmin===true}catch{}if(account.user?.id===actor)render()}};
 const openDBWithoutPricingCleanup=openDB;
 openDB=async function(){const result=await openDBWithoutPricingCleanup();for(const t of await idbAll('trips'))if(t.routeCache&&(t.routeCache.provider!=='ors'||t.routeCache.tolls||t.routeCache.passes)){stripOldPricing(t);await idbPut('trips',t)}return result};
 const accountButtonWithoutTravel=accountButton;

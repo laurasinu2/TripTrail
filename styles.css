@@ -709,3 +709,10 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
  .packing-row,.packing-row label{min-height:44px}
  .top-actions .btn,.tab-btn{min-height:44px}
 }
+
+
+.proposal-packing-button{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:30px;min-height:30px;padding:4px 6px}
+.proposal-packing-count{font-size:.72rem;font-variant-numeric:tabular-nums}
+.workspace-point-menu>.point-packing-icon{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;min-width:34px;padding:4px 8px}
+.suggestion-summary>.stop-packing-list{margin:4px 0}
+@media(pointer:coarse){.proposal-packing-button,.workspace-point-menu>.point-packing-icon{min-width:44px;min-height:44px}}

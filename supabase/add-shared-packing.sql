@@ -15,6 +15,14 @@ begin
  select coalesce((select group_id from public.tt_trip_cars where trip_id=t),t) into g;
  admin:=triptrail_private.is_admin(g);
  if jsonb_typeof(payload) is distinct from 'object' then raise exception 'Invalid packing payload';end if;
+ if action='proposal-items' then
+  sid:=payload->>'stopId';
+  perform 1 from public.tt_suggestions s
+   where s.id::text=sid and s.status='pending'
+   and coalesce((select group_id from public.tt_trip_cars where trip_id=s.trip_id),s.trip_id)=g
+   for update;
+  if not found then raise exception 'Proposal unavailable or already decided';end if;
+ end if;
  perform pg_advisory_xact_lock(hashtext('triptrail-packing-catalog'),hashtext(g::text));
  select * into doc from triptrail_private.packing_catalog where group_id=g for update;
  if not found then
@@ -88,11 +96,11 @@ begin
    result:=result||jsonb_build_array(v);
   end loop;
   it:=result;
- elsif action in ('add-items','stop-items') then
+ elsif action in ('add-items','stop-items','proposal-items') then
   ids:=coalesce(payload->'items','[]');
   if jsonb_typeof(ids) is distinct from 'array' or jsonb_array_length(ids)>50 or jsonb_array_length(it)+jsonb_array_length(ids)>5000 then raise exception 'Item limit exceeded';end if;
-  if action='stop-items' then
-   if not exists(select 1 from public.tt_trips tr cross join lateral jsonb_array_elements(coalesce(tr.data->'stops','[]')) z where tr.id=t and z->>'id'=sid) then raise exception 'Activity no longer exists';end if;
+  if action in ('stop-items','proposal-items') then
+   if action='stop-items' and not exists(select 1 from public.tt_trips tr cross join lateral jsonb_array_elements(coalesce(tr.data->'stops','[]')) z where tr.id=t and z->>'id'=sid) then raise exception 'Activity no longer exists';end if;
    x:=payload->'selectedIds';
    if jsonb_typeof(x) is distinct from 'array' or jsonb_array_length(x)>5000 or exists(select 1 from jsonb_array_elements(x) z where jsonb_typeof(z)<>'string' or not exists(select 1 from jsonb_array_elements(vi) i where i->>'id'=(z#>>'{}'))) then raise exception 'Invalid selection';end if;
    result:='[]';
@@ -121,4 +129,39 @@ $$;
 create or replace function public.tt_packing_group(t uuid,action text,payload jsonb default '{}'::jsonb) returns jsonb language sql security invoker set search_path='' as $$select triptrail_private.packing_group_access(t,action,payload)$$;
 revoke all on function triptrail_private.packing_group_access(uuid,text,jsonb),public.tt_packing_group(uuid,text,jsonb) from public,anon,authenticated;
 grant execute on function triptrail_private.packing_group_access(uuid,text,jsonb),public.tt_packing_group(uuid,text,jsonb) to authenticated;
+
+-- Pure cleanup: unrelated and general (unlinked) items remain byte-for-byte unchanged.
+-- No data is removed on a vote or on acceptance.
+create or replace function triptrail_private.unlink_rejected_proposal(items jsonb, sid text)
+returns jsonb language sql immutable set search_path='' as $$
+ select coalesce(jsonb_agg(case when links ? sid then
+   (case when v->>'stopId'=sid then v-'stopId'-'stopName' else v end)||jsonb_build_object('stopIds',links-sid)
+   else v end order by ord),'[]'::jsonb)
+ from jsonb_array_elements(items) with ordinality q(v,ord)
+ cross join lateral (select case when jsonb_typeof(v->'stopIds')='array' then v->'stopIds'
+   when nullif(v->>'stopId','') is not null then jsonb_build_array(v->>'stopId') else '[]'::jsonb end as links) l
+ where not (links ? sid and jsonb_array_length(links-sid)=0);
+$$;
+revoke all on function triptrail_private.unlink_rejected_proposal(jsonb,text) from public,anon,authenticated;
+
+create or replace function triptrail_private.cleanup_rejected_proposal_packing()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare g uuid;
+begin
+ if old.status<>'pending' or new.status<>'rejected' then return new;end if;
+ select coalesce((select group_id from public.tt_trip_cars where trip_id=old.trip_id),old.trip_id) into g;
+ -- Same lock as catalog writes; rejection and cleanup commit together.
+ perform pg_advisory_xact_lock(hashtext('triptrail-packing-catalog'),hashtext(g::text));
+ update triptrail_private.packing_catalog
+ set items=triptrail_private.unlink_rejected_proposal(items,old.id::text)
+ where group_id=g;
+ return new;
+end;
+$$;
+revoke all on function triptrail_private.cleanup_rejected_proposal_packing() from public,anon,authenticated;
+drop trigger if exists cleanup_rejected_proposal_packing on public.tt_suggestions;
+create trigger cleanup_rejected_proposal_packing after update of status on public.tt_suggestions
+for each row when (old.status='pending' and new.status='rejected')
+execute function triptrail_private.cleanup_rejected_proposal_packing();
+
 commit;

@@ -80,9 +80,9 @@ function stopNavigationPopup(stop,proposal=false){
  menu.append(title,type);
  // Proposal popups already include the links through suggestionDescription.
  if(!proposal){const links=stopLinksHTML(stop);if(links){const holder=document.createElement('div');holder.innerHTML=links;menu.append(holder)}}
- if(!proposal&&state.trip?.stops.some(s=>s.id===stop.id)&&typeof packingForStop==='function'){
+ if(typeof packingActivity==='function'&&packingActivity(stop.id)){
   const n=packingForStop(stop.id).length,button=routeWorkspaceButton('Equipaje','point-packing');
-  button.innerHTML=packingIcon()+' <span>Equipaje'+(n?' ('+n+')':'')+'</span>';
+  button.innerHTML=packingIcon()+(n?' <span>'+n+'</span>':'');button.title='Equipaje'+(n?' ('+n+')':'');button.setAttribute('aria-label',button.title);button.classList.add('point-packing-icon');
   button.onclick=()=>{state.map?.closePopup?.();openStopPackingView(stop.id)};menu.append(button);
  }
  return appendPointNavigation(menu,stop,proposal?null:stop,!proposal&&!stop.isDeparture&&isTripAdmin());

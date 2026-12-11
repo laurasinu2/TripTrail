@@ -226,3 +226,8 @@ Tres campos opcionales: `placeUrl`, `ticketsUrl`, `activityUrl`. Se guardan en e
 ### Interfaz compacta (v51)
 
 Los enlaces de lugar, entradas y actividad se muestran únicamente como iconos SVG con etiqueta accesible y tooltip. Comparten la fila de acciones en las tarjetas de ruta y propuestas. Se reducen márgenes, rellenos y espacios del resumen, navegación, tarjetas, mapa, equipaje y formularios, conservando el tamaño de los títulos de contenedores y áreas táctiles de 44px para las acciones principales en dispositivos táctiles. Sin cambios de datos ni SQL.
+
+
+### Equipaje de propuestas (v52)
+
+Aplicar `supabase/add-proposal-packing.sql` (incluye el catálogo compartido, no borra el catálogo existente). Las propuestas pendientes, incluso sin fecha, tienen botón de equipaje y lista de objetos. Permiten seleccionar objetos existentes o crear nuevos con contenedor y visibilidad. El UUID de la propuesta se conserva al aceptar; el equipaje queda asociado a la parada definitiva. Al rechazar definitivamente, un trigger en la misma transacción desancla esa propuesta de todo el catálogo del grupo y elimina solamente los objetos que estaban asociados exclusivamente a ella. Los objetos sin asociaciones y los contenedores no se eliminan; votar en contra no provoca limpieza. Los miembros pueden editar la selección de propuestas pendientes del grupo, respetando la visibilidad por coche. Ejecutar `supabase/tests/proposal-packing.sql` para comprobar la función de limpieza sin modificar datos reales.

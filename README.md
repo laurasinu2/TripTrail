@@ -251,3 +251,8 @@ Los límites de tramos de peaje detectados por ORS se muestran siempre en la rut
 ### Viñetas (v56)
 
 Suiza: aviso ámbar una vez en la primera entrada del país en la ruta (o inicio si ya está dentro), únicamente si ORS identifica una sección de autopista de pago en Suiza (countryinfo 193, waycategory bit 1). Precio oficial BAZG 40 CHF, años 2026/2027; años adquiridos por coche en Ajustes. Se conserva el símbolo rojo de cabina física; gantries y túneles/puentes identificados tienen símbolos separados, límites sin clasificación son grises. Los datos desconocidos no se inventan; no se presume viñeta por atravesar el país. El cálculo de rutas sigue utilizando la opción ORS evitar peajes global, que no permite excepciones específicas por viñeta; no se habilita automáticamente todo peaje con una viñeta adquirida. Los precios OSM se desglosan, no se presenta un total agregado que pueda duplicar la viñeta. Requiere desplegar `travel-api` actualizado (core.mjs conserva countryRanges/wayCategoryRanges); luego pulsar Carreteras para refrescar datos antiguos. No requiere SQL. No se han verificado otros países con viñeta ni vehículos pesados/remolques; comprobar condiciones oficiales. Fuente https://www.bazg.admin.ch/en/faq-vignette-and-e-vignette-purchase .
+
+
+### Símbolos de peaje (v57)
+
+Los límites de vías de pago no clasificadas vuelven al círculo rojo original; el popup aclara que no necesariamente son cabinas físicas. Viñetas ámbar, gantries violetas y túneles/puentes azules cuando hay evidencia de esa clasificación. Sin SQL ni cambios en travel-api respecto de v56. Google Routes no se ha integrado.

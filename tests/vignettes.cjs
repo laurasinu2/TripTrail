@@ -11,3 +11,4 @@ assert.equal(h.vignetteRoadSections(leg).length,0);
 assert.equal(h.tollMarkerKind({record:{toll_type:'booth'}}),'booth');
 assert.equal(h.tollRouteMarkerData([leg],[{legKey:leg.legKey,longitude:6.3,latitude:46,toll_type:'booth'}]).length,1);
 console.log('PASS: Swiss border marker, deduplication, acquired pass, no false country fee, physical booth preserved');
+const icons=new Function(s.slice(s.indexOf('function tollSymbolSVG('),s.indexOf('function tollMarkerPopup('))+';return {tollIconSVG}')();assert.equal(icons.tollIconSVG('unknown'),icons.tollIconSVG('booth'));assert.ok(icons.tollIconSVG('unknown').includes('#c92136'));assert.ok(icons.tollIconSVG('vignette').includes('#b77916'));assert.ok(icons.tollIconSVG('gantry').includes('#8056c4'));assert.ok(icons.tollIconSVG('special').includes('#3478bd'));

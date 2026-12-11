@@ -126,7 +126,7 @@ function poiFeatureVisible(category,p,zoom,selected){
 function poiStyle(layer,p,zoom,selected){
  const category=poiCategoryFor(layer,p);
  if(!poiFeatureVisible(category,p,zoom,selected))return [];
- if(category==='tolls'&&typeof L!=='undefined'&&typeof tollSymbolSVG==='function')return {icon:L.icon({iconUrl:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(tollSymbolSVG(18)),iconSize:[18,18],iconAnchor:[9,9]}),bubblingMouseEvents:false,poiCategory:'tolls'};
+ if(category==='tolls'&&typeof L!=='undefined'&&typeof tollSymbolSVG==='function')return {icon:L.icon({iconUrl:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(typeof tollIconSVG==='function'?tollIconSVG(p.class==='toll_gantry'||p.subclass==='toll_gantry'?'gantry':'booth',18):tollSymbolSVG(18)),iconSize:[18,18],iconAnchor:[9,9]}),bubblingMouseEvents:false,poiCategory:'tolls'};
  const color=poiCategories[category].color;
  return {radius:zoom>=14?7:5,weight:1.6,color:'#fff',fill:true,fillColor:color,fillOpacity:0.94,opacity:1,bubblingMouseEvents:false,poiCategory:category};
 }

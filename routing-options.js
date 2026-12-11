@@ -177,11 +177,18 @@ function tollRouteMarkerData(legs,records=[]){
  }
  return unique;
 }
+function tollIconSVG(kind,size=32){
+ if(kind==='vignette')return vignetteMarkerSVG(size);
+ if(kind==='gantry'||kind==='special')return nonPhysicalTollSVG(kind,size);
+ // Unclassified paid-road boundaries retain the familiar red road-toll symbol.
+ // The popup distinguishes inferred boundaries from mapped booths.
+ return tollSymbolSVG(size);
+}
 function tollMarkerPopup(point){
  const record=point.record,root=document.createElement('div');root.className='toll-popup toll-map-popup';
  if(point.kind==='vignette'){const title=document.createElement('strong');title.textContent=point.name;const info=document.createElement('p');info.textContent=point.owned?'Ya adquirida · coste adicional 0 CHF':point.price===null?'Tarifa del año pendiente de verificar':priceText(point.price,point.currency)+' · pago por periodo de validez';const note=document.createElement('small');note.textContent='Aviso al entrar en el país; solo necesaria para utilizar vías sujetas a viñeta. Túneles de pago aparte no incluidos.';const link=document.createElement('a');link.href=point.rule.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Información y compra oficial';root.append(title,info,note,link);return root}
  const heading=document.createElement('strong');heading.textContent=record?.toll_name||point.name||'Peaje';root.append(heading);
- const context=document.createElement('div');context.className='small muted';context.textContent=point.onRoute===false?'Punto de peaje cartografiado':point.kind==='booth'?'En tu ruta':point.name+' · en tu ruta (límite ORS, no necesariamente una cabina física)';root.append(context);
+ const context=document.createElement('div');context.className='small muted';context.textContent=point.onRoute===false?'Punto de peaje cartografiado':point.kind==='booth'?(record?.toll_type==='gantry'?'Peaje electrónico · en tu ruta':record?.toll_type==='booth'?'Cabina de peaje · en tu ruta':record?.toll_type==='tunnel'?'Túnel de pago · en tu ruta':record?.toll_type==='bridge'?'Puente de pago · en tu ruta':'Punto de pago · en tu ruta'):point.name+' · en tu ruta (límite ORS, no necesariamente una cabina física)';root.append(context);
  const amount=document.createElement('p');amount.className='toll-map-price';amount.textContent=record&&record.price!=null&&Number.isFinite(Number(record.price))?priceText(record.price,record.currency):'Precio no disponible';root.append(amount);
  if(record?.raw_charge){const note=document.createElement('small');note.textContent='Tarifa OSM: '+record.raw_charge;root.append(note)}
  if(point.onRoute!==false&&!record&&typeof currentQuote==='function'&&!currentQuote()&&!point.preview){
@@ -199,7 +206,7 @@ function drawTollMapMarkers(map,t=state.trip,override=null){
  const legs=cache.legs||[cache];
  for(const point of [...tollRouteMarkerData(legs,records),...vignettePlan(t,legs)]){
   if(override)point.preview=true;
-  const icon=L.divIcon({className:'toll-map-marker toll-map-marker-active',html:point.kind==='vignette'?vignetteMarkerSVG(32):tollMarkerKind(point)==='booth'?tollSymbolSVG(32):nonPhysicalTollSVG(tollMarkerKind(point),32),iconSize:[32,32],iconAnchor:[16,16]});
+  const icon=L.divIcon({className:'toll-map-marker toll-map-marker-active',html:tollIconSVG(tollMarkerKind(point),32),iconSize:[32,32],iconAnchor:[16,16]});
   const marker=L.marker([point.coord[1],point.coord[0]],{icon,title:point.record?.toll_name||point.name,keyboard:true,zIndexOffset:1500,bubblingMouseEvents:false}).addTo(map).bindPopup(()=>tollMarkerPopup(point));
   marker._ttTollToId=point.toId;marker._ttTollPoint=point;tollMapMarkers.push(marker);
  }

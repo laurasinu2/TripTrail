@@ -256,3 +256,8 @@ Suiza: aviso ámbar una vez en la primera entrada del país en la ruta (o inicio
 ### Símbolos de peaje (v57)
 
 Los límites de vías de pago no clasificadas vuelven al círculo rojo original; el popup aclara que no necesariamente son cabinas físicas. Viñetas ámbar, gantries violetas y túneles/puentes azules cuando hay evidencia de esa clasificación. Sin SQL ni cambios en travel-api respecto de v56. Google Routes no se ha integrado.
+
+
+### Viñetas por primera vía de pago (v58)
+
+Un único marcador por país y por coche, en la primera sección de autopista de pago detectada por ORS de todo el recorrido, no en la frontera. Suiza, Chequia, Eslovaquia y Hungría agrupan los límites de autopista identificados como viñeta; se conservan cabinas, gantries, cargos explícitos y túneles/puentes identificados. Austria y Eslovenia pueden tener tramos con tarifa independiente; Bulgaria y Rumanía incluyen otras carreteras, por lo que su aviso es orientativo y conserva límites ambiguos. Países/IDs: https://giscience.github.io/openrouteservice/technical-details/country-list ; operadores: https://edalnice.gov.cz/en/electronic-passes-in-central-europe . Suiza 40 CHF y vigencia oficial: https://www.bazg.admin.ch/en/faq-vignette-and-e-vignette-purchase . Las otras tarifas y vigencias se consultan en enlaces oficiales, no se inventan importes. No se calcula por país cuando faltan rangos ORS. Se compensa el escalado de teselas vectoriales en zoom superior al nativo para impedir iconos gigantes. No se integra Google Routes: requiere facturación aunque tenga franquicia gratuita. No requiere SQL ni cambios adicionales de travel-api si ya está desplegada v56.

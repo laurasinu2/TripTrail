@@ -74,7 +74,18 @@ function tollDistanceM(a,b){
 }
 // ORS country IDs and waycategory bitmask (1 = motorway); no geographic guessing.
 // Switzerland: official BAZG annual motorway vignette, passenger cars <=3.5 t.
-const VIGNETTE_RULES={193:{code:'CH',name:'Suiza',price:40,currency:'CHF',url:'https://www.bazg.admin.ch/en/electronic-vignette-via-portal-purchase',verifiedYears:[2026,2027]}};
+// IDs from ORS's published country list; other countries have variable periods and tariffs.
+// Mixed networks may levy separate section charges (AT/SI) or include non-motorway roads (BG/RO).
+const VIGNETTE_RULES={
+ 193:{code:'CH',name:'Suiza',price:40,currency:'CHF',url:'https://via.nivel.bazg.admin.ch/shop',verifiedYears:[2026,2027]},
+ 11:{code:'AT',name:'Austria',url:'https://shop.asfinag.at/',mixed:true},
+ 52:{code:'CZ',name:'Chequia',url:'https://edalnice.gov.cz/'},
+ 179:{code:'SK',name:'Eslovaquia',url:'https://eznamka.sk/'},
+ 88:{code:'HU',name:'Hungría',url:'https://nemzetiutdij.hu/'},
+ 180:{code:'SI',name:'Eslovenia',url:'https://evinjeta.dars.si/',mixed:true},
+ 30:{code:'BG',name:'Bulgaria',url:'https://www.bgtoll.bg/',mixed:true,extended:true},
+ 162:{code:'RO',name:'Rumanía',url:'https://www.erovinieta.ro/',mixed:true,extended:true}
+};
 function vignetteOverlap(leg,section){
  const result=[];
  for(const country of leg.countryRanges||[])if(VIGNETTE_RULES[country[2]])for(const way of leg.wayCategoryRanges||[])if((way[2]&1)===1){
@@ -86,7 +97,7 @@ function vignetteOverlap(leg,section){
 function vignetteRoadSections(leg){
  const result=[];
  for(const section of leg.tollSections||[]){
-  const covered=vignetteOverlap(leg,section).sort((a,b)=>a.start-b.start);
+  const covered=vignetteOverlap(leg,section).filter(v=>!VIGNETTE_RULES[v.country].mixed).sort((a,b)=>a.start-b.start);
   let cursor=section.start;
   for(const v of covered){if(v.start>cursor)result.push({...section,start:cursor,end:v.start,entry:leg.geometry[cursor],exit:leg.geometry[v.start]});cursor=Math.max(cursor,v.end)}
   if(cursor<section.end)result.push({...section,start:cursor,entry:leg.geometry[cursor],exit:leg.geometry[section.end]});
@@ -101,22 +112,28 @@ function swissVignetteValid(year,date){
  return Number.isInteger(year)&&/^\d{4}-\d{2}-\d{2}$/.test(date||'')&&date>=(year-1)+'-12-01'&&date<=(year+1)+'-01-31';
 }
 function vignettePlan(t,legs){
- const entries=new Map(),needed=new Map();
+ if(routeProfile(t)!=='driving-car')return [];
+ const needed=new Map();
  for(const leg of legs||[]){
   let fromId,toId;try{[fromId,toId]=JSON.parse(leg.legKey)}catch{}
-  const from=t.stops?.find(s=>s.id===fromId),to=t.stops?.find(s=>s.id===toId),date=to?.date||from?.date||t.startDate||'';
-  for(const country of leg.countryRanges||[]){
-   const rule=VIGNETTE_RULES[country[2]];if(!rule)continue;
-   if(!entries.has(rule.code)&&tollValidCoord(leg.geometry?.[country[0]]))entries.set(rule.code,{coord:leg.geometry[country[0]],legKey:leg.legKey,toId,kind:'vignette',rule});
-  }
-  for(const section of leg.tollSections||[])for(const v of vignetteOverlap(leg,section)){
-   const rule=VIGNETTE_RULES[v.country],entry=entries.get(rule.code);if(!entry)continue;
-   if(!needed.has(rule.code))needed.set(rule.code,{...entry,dates:new Set(),name:'Viñeta de '+rule.name});
-   needed.get(rule.code).dates.add(date);
+  const from=t.stops?.find(s=>s.id===fromId),to=t.stops?.find(s=>s.id===toId);
+  // A leg may cross midnight; both dates need to be covered. Do not invent exact crossing times.
+  const dates=[...new Set([from?.date,to?.date].filter(Boolean))];if(!dates.length)dates.push(t.startDate||'');
+  const sections=(leg.tollSections||[]).flatMap(section=>vignetteOverlap(leg,section)).sort((a,b)=>a.start-b.start);
+  for(const v of sections){
+   const rule=VIGNETTE_RULES[v.country],coord=leg.geometry?.[v.start];
+   if(!tollValidCoord(coord))continue;
+   if(!needed.has(rule.code))needed.set(rule.code,{coord,legKey:leg.legKey,toId,kind:'vignette',rule,dates:new Set(),name:'Viñeta de '+rule.name});
+   dates.forEach(date=>needed.get(rule.code).dates.add(date));
   }
  }
  return [...needed.values()].map(point=>{
-  const dates=[...point.dates],ownedYears=(t.car?.vignetteYears?.[point.rule.code]||[]).map(Number),missing=dates.filter(date=>!ownedYears.some(year=>swissVignetteValid(year,date))),years=[];
+  const dates=[...point.dates];
+  if(point.rule.code!=='CH'){
+   // No unsupported price or validity assumptions. One notice per country, even on re-entry.
+   return {...point,dates,owned:false,price:null,currency:null};
+  }
+  const ownedYears=(t.car?.vignetteYears?.CH||[]).map(Number),missing=dates.filter(date=>!ownedYears.some(year=>swissVignetteValid(year,date))),years=[];
   for(const date of missing.sort()){if(!years.some(year=>swissVignetteValid(year,date)))years.push(vignetteYear(date))}
   const known=years.every(year=>point.rule.verifiedYears.includes(year));
   return {...point,dates,years,owned:missing.length===0,price:missing.length===0?0:known?years.length*point.rule.price:null,currency:point.rule.currency};
@@ -137,8 +154,8 @@ function nonPhysicalTollSVG(kind,size=32){
 }
 function tollMarkerKind(point){if(point.kind==='vignette')return 'vignette';const type=point.record?.toll_type;if(type==='booth')return 'booth';if(type==='gantry')return 'gantry';if(['bridge','tunnel'].includes(type))return 'special';return 'unknown'}
 function vignetteTollRecord(record,leg){
- // Only remove an ordinary Swiss motorway WAY with full country/category evidence; never a booth, gantry or special infrastructure.
- if(record.osm_type!=='way'||record.toll_type!=='toll_road'||record.source_tags?.bridge==='yes'||record.source_tags?.tunnel==='yes'||!Number.isFinite(record._start)||!Number.isFinite(record._end)||record._end<=record._start)return false;
+ // Only remove ordinary motorway charges covered by a vignette; keep explicit standalone charges and mixed-network ambiguity.
+ if(record.osm_type!=='way'||record.toll_type!=='toll_road'||record.source_tags?.bridge==='yes'||record.source_tags?.tunnel==='yes'||Object.keys(record.source_tags||{}).some(k=>k==='charge'||k.startsWith('charge:'))||!Number.isFinite(record._start)||!Number.isFinite(record._end)||record._end<=record._start)return false;
  return vignetteRoadSections({...leg,tollSections:[{start:record._start,end:record._end}]}).length===0;
 }
 
@@ -186,7 +203,7 @@ function tollIconSVG(kind,size=32){
 }
 function tollMarkerPopup(point){
  const record=point.record,root=document.createElement('div');root.className='toll-popup toll-map-popup';
- if(point.kind==='vignette'){const title=document.createElement('strong');title.textContent=point.name;const info=document.createElement('p');info.textContent=point.owned?'Ya adquirida · coste adicional 0 CHF':point.price===null?'Tarifa del año pendiente de verificar':priceText(point.price,point.currency)+' · pago por periodo de validez';const note=document.createElement('small');note.textContent='Aviso al entrar en el país; solo necesaria para utilizar vías sujetas a viñeta. Túneles de pago aparte no incluidos.';const link=document.createElement('a');link.href=point.rule.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Información y compra oficial';root.append(title,info,note,link);return root}
+ if(point.kind==='vignette'){const title=document.createElement('strong');title.textContent=point.name;const info=document.createElement('p');info.textContent=point.owned?'Ya adquirida · coste adicional 0 CHF':point.price===null?'Consulta el precio y la vigencia oficiales':priceText(point.price,point.currency)+' · pago por periodo de validez';const note=document.createElement('small');note.textContent='Primer tramo de autopista de pago detectado en todo el viaje. Compra antes de circular por una vía que exija viñeta. '+(point.rule.mixed?'Confirma si se trata de una vía sujeta a viñeta o de un tramo de pago independiente. ':'')+(point.rule.extended?'El país puede exigir viñeta también en otras carreteras. ':'')+'Los cargos independientes no están incluidos.';const link=document.createElement('a');link.href=point.rule.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Información y compra oficial';root.append(title,info,note,link);return root}
  const heading=document.createElement('strong');heading.textContent=record?.toll_name||point.name||'Peaje';root.append(heading);
  const context=document.createElement('div');context.className='small muted';context.textContent=point.onRoute===false?'Punto de peaje cartografiado':point.kind==='booth'?(record?.toll_type==='gantry'?'Peaje electrónico · en tu ruta':record?.toll_type==='booth'?'Cabina de peaje · en tu ruta':record?.toll_type==='tunnel'?'Túnel de pago · en tu ruta':record?.toll_type==='bridge'?'Puente de pago · en tu ruta':'Punto de pago · en tu ruta'):point.name+' · en tu ruta (límite ORS, no necesariamente una cabina física)';root.append(context);
  const amount=document.createElement('p');amount.className='toll-map-price';amount.textContent=record&&record.price!=null&&Number.isFinite(Number(record.price))?priceText(record.price,record.currency):'Precio no disponible';root.append(amount);
@@ -218,7 +235,7 @@ function tollWarnings(t=state.trip){
  if(!cache)return '<p>Calcula la ruta con OpenRouteService.</p>';
  const message=vignettePlan(t,cache.legs||[]).length?'Vías de pago: viñeta y posibles cargos independientes. Consulta el desglose.':q?.message||(cache.hasTolls?'This route contains toll roads, but pricing information is currently unavailable.':'Toll information unavailable.');
  let html=`<p><strong>${esc(message)}</strong></p>`;
- const passes=vignettePlan(t,cache.legs||[]);if(passes.length)html+='<div class="vignette-summary">'+passes.map(p=>'<p><strong>Viñeta de '+esc(p.rule.name)+'</strong> · '+(p.owned?'Ya adquirida':p.price===null?'Precio pendiente':esc(priceText(p.price,p.currency)))+'<br><small>Una vez por periodo; no sumar como peaje por tramo.</small></p>').join('')+'</div>';if(cache.legs?.some(l=>!l.countryRanges?.length))html+='<p class="small muted">Información de países incompleta. Recalcula Carreteras tras actualizar travel-api.</p>';
+ const passes=vignettePlan(t,cache.legs||[]);if(passes.length)html+='<div class="vignette-summary">'+passes.map(p=>'<p><strong>Viñeta de '+esc(p.rule.name)+'</strong> · '+(p.owned?'Ya adquirida':p.price===null?'Precio pendiente':esc(priceText(p.price,p.currency)))+'<br><small>Una vez por periodo; no sumar como peaje por tramo.</small></p>').join('')+'</div>';if(cache.legs?.some(l=>!l.countryRanges?.length||!l.wayCategoryRanges?.length))html+='<p class="small muted">Información de países incompleta. Recalcula Carreteras tras actualizar travel-api.</p>';
  if(q?.records?.length)html+=`<details><summary>Desglose (${q.records.length})</summary>${q.records.filter(r=>!cache.legs?.some(l=>l.legKey===r.legKey&&vignetteTollRecord(r,l))).map(r=>`<p>${esc(r.toll_name)}: ${esc(priceText(r.price,r.currency))}<br><small>${esc(new Date(r.last_fetched_at).toLocaleString('es-ES'))} \u00b7 ${esc(r.osm_type)} ${esc(r.osm_id)}</small></p>`).join('')}</details>`;
  if(!q&&!cache.confirmedTollFree)html+='<p>Consulta las tarifas disponibles para esta ruta.</p><button class="btn" data-act="price-tolls">Consultar precios</button>';
  if(q&&['unpriced','unknown'].includes(q.status))html+='<p>No hay tarifas verificadas disponibles para este recorrido. OpenStreetMap puede identificar peajes sin registrar su precio.</p>';

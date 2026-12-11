@@ -123,12 +123,15 @@ function poiFeatureVisible(category,p,zoom,selected){
  if(category==='peaks'&&zoom<11&&Number(p.rank)>8)return false;
  return true;
 }
-function poiStyle(layer,p,zoom,selected){
+// Leaflet overzooms native vector tiles with a CSS scale; compensate icon dimensions.
+function poiIconScale(tileZoom,displayZoom){return Math.pow(2,Math.max(0,Math.round(displayZoom)-tileZoom))}
+function poiStyle(layer,p,zoom,selected,displayZoom=zoom){
  const category=poiCategoryFor(layer,p);
  if(!poiFeatureVisible(category,p,zoom,selected))return [];
- if(category==='tolls'&&typeof L!=='undefined'&&typeof tollSymbolSVG==='function')return {icon:L.icon({iconUrl:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(typeof tollIconSVG==='function'?tollIconSVG(p.class==='toll_gantry'||p.subclass==='toll_gantry'?'gantry':'booth',18):tollSymbolSVG(18)),iconSize:[18,18],iconAnchor:[9,9]}),bubblingMouseEvents:false,poiCategory:'tolls'};
+ const scale=poiIconScale(zoom,displayZoom);
+ if(category==='tolls'&&typeof L!=='undefined'&&typeof tollSymbolSVG==='function')return {icon:L.icon({iconUrl:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(typeof tollIconSVG==='function'?tollIconSVG(p.class==='toll_gantry'||p.subclass==='toll_gantry'?'gantry':'booth',18):tollSymbolSVG(18)),iconSize:[18/scale,18/scale],iconAnchor:[9/scale,9/scale]}),bubblingMouseEvents:false,poiCategory:'tolls'};
  const color=poiCategories[category].color;
- return {radius:zoom>=14?7:5,weight:1.6,color:'#fff',fill:true,fillColor:color,fillOpacity:0.94,opacity:1,bubblingMouseEvents:false,poiCategory:category};
+ return {radius:(zoom>=14?7:5)/scale,weight:1.6/scale,color:'#fff',fill:true,fillColor:color,fillOpacity:0.94,opacity:1,bubblingMouseEvents:false,poiCategory:category};
 }
 function poiTileConfig(metadata){
  const tiles=metadata?.tiles;
@@ -206,7 +209,7 @@ async function syncPoiLayer(){
   const [,config]=await Promise.all([loadPoiPlugin(),loadPoiMetadata()]);
   if(sequence!==poiState.sequence||state.map!==map||state.trip?.id!==trip||!poiState.selected.size||!map._container?.isConnected)return;
   const styles=Object.fromEntries(config.layers.map(id=>[id,[]]));
-  for(const id of ['poi','place','mountain_peak'])styles[id]=(p,zoom)=>poiStyle(id,p,zoom,poiState.selected);
+  for(const id of ['poi','place','mountain_peak'])styles[id]=(p,zoom)=>poiStyle(id,p,zoom,poiState.selected,map.getZoom());
   // One grid and one tile dataset for all selected categories, not a separate query for each filter.
   const layer=L.vectorGrid.protobuf(config.url,{
    vectorTileLayerStyles:styles,rendererFactory:L.svg.tile,interactive:true,bubblingMouseEvents:false,
@@ -220,7 +223,8 @@ async function syncPoiLayer(){
   layer.on('tileerror',()=>{hadError=true;poiStatus('No se pudo cargar alguna tesela. Comprueba la conexión o el bloqueador del navegador.')});
   layer.on('load',()=>{if(!hadError)poiStatus(describePoiZoom(map))});
   poiState.map=map;poiState.layer=layer;
-  poiState.zoomHandler=()=>poiStatus(describePoiZoom(map));
+  let lastOverzoom=Math.max(0,Math.round(map.getZoom())-config.maxNativeZoom);
+  poiState.zoomHandler=()=>{const overzoom=Math.max(0,Math.round(map.getZoom())-config.maxNativeZoom);if(overzoom!==lastOverzoom){lastOverzoom=overzoom;layer.redraw()}poiStatus(describePoiZoom(map))};
   map.on('zoomend',poiState.zoomHandler);
   layer.addTo(map);
   poiStatus(describePoiZoom(map));

@@ -716,3 +716,27 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 .workspace-point-menu>.point-packing-icon{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;min-width:34px;padding:4px 8px}
 .suggestion-summary>.stop-packing-list{margin:4px 0}
 @media(pointer:coarse){.proposal-packing-button,.workspace-point-menu>.point-packing-icon{min-width:44px;min-height:44px}}
+
+
+/* Two independent packing sections; inline container creation keeps the draft intact. */
+.packing-editor-sections{display:grid;gap:7px}
+.packing-editor-section{min-width:0;border:1px solid var(--control-line);border-radius:11px;overflow:hidden}
+.packing-editor-section>summary{display:flex;align-items:center;gap:8px;list-style:none;padding:10px 11px;min-height:44px;background:var(--surface-2);font-weight:750;cursor:pointer}
+.packing-editor-section>summary::-webkit-details-marker{display:none}
+.packing-editor-section>summary:before{content:'›';font-size:20px;line-height:1;color:var(--accent-text);flex:none}
+.packing-editor-section[open]>summary:before{transform:rotate(90deg)}
+.packing-editor-section>summary>span{flex:1;min-width:0}
+.packing-editor-section>summary>small{font-size:.74rem;font-weight:500;white-space:nowrap;color:var(--muted)}
+.packing-editor-section>summary:focus-visible{outline:2px solid var(--accent-text);outline-offset:-3px}
+.packing-editor-section-body{padding:9px 10px 5px}
+.packing-editor-section .packing-selection{border:0;padding:0;max-height:min(38dvh,310px)}
+.packing-editor-note{margin:7px 0 0!important;font-size:.76rem}
+.packing-inline-container{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.packing-inline-container>select{flex:1 1 155px;min-width:0;width:auto}
+#packing-create-inline{display:flex;align-items:center;gap:4px;flex:2 1 245px;min-width:0}
+#packing-create-inline>input{flex:1;min-width:0;width:auto}
+#packing-create-inline>button{flex:none}
+#packing-inline-save{background:var(--brand);color:#06201d}
+#packing-inline-scope-row{padding:4px 0}
+#packing-inline-scope-row input{width:18px;height:18px;min-height:18px}
+@media(max-width:480px){#packing-create-inline{flex-basis:100%}.packing-editor-section>summary{gap:5px;padding:8px}.packing-editor-section>summary>small{font-size:.68rem}}

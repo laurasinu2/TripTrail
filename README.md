@@ -236,3 +236,8 @@ Aplicar `supabase/add-proposal-packing.sql` (incluye el catálogo compartido, no
 ### Equipaje de propuestas v53
 
 El botón de mochila abre directamente el selector de material, también desde el mapa. La carga inicial del catálogo no bloquea la apertura y se verifica el viaje y la sesión tras la consulta. Si falta la actualización SQL v52 o falla la escritura, se muestra un error específico. El SQL `supabase/add-proposal-packing.sql` sigue siendo necesario; si ya se aplicó correctamente no hace falta volver a ejecutarlo.
+
+
+### Selector compacto de equipaje (v54)
+
+Paradas y propuestas: dos desplegables independientes, selección existente y creación de nuevos objetos, con contadores. El selector de destino permite crear un contenedor en línea, con nombre y opción exclusiva del coche. Guardar el contenedor lo crea inmediatamente y lo selecciona sin perder las marcas ni los nombres de objetos pendientes. Cancelar la creación vuelve al destino previo. Cancelar el formulario principal no elimina contenedores ya guardados. Sin cambios SQL.

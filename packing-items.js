@@ -61,7 +61,7 @@ function packingScopeField(id,value='shared'){return '<div class="field"><label 
 function packingReadScope(id){return document.getElementById(id)?.value==='car'?'car':'shared'}
 function bindPackingScopeHint(containerSelect,hintId){
  const hint=document.getElementById(hintId);if(!containerSelect||!hint)return;
- function update(){const g=packingContainers().find(g=>g.id===containerSelect.value);hint.textContent=g?.scopeCarId?'Este contenedor es exclusivo del coche. Los objetos que contiene solo se muestran aquí, aunque no tengan una restricción individual.':'Puedes dejar el objeto compartido o limitarlo individualmente a este coche.'}
+ function update(){if(containerSelect.value==='__new_container__'){hint.textContent='Guarda el nuevo contenedor antes de añadir objetos.';return}const g=packingContainers().find(g=>g.id===containerSelect.value);hint.textContent=g?.scopeCarId?'Este contenedor es exclusivo del coche. Los objetos que contiene solo se muestran aquí, aunque no tengan una restricción individual.':'Puedes dejar el objeto compartido o limitarlo individualmente a este coche.'}
  containerSelect.addEventListener('change',update);update();
 }
 
@@ -207,15 +207,54 @@ async function openPackingEditor(stopId=null,containerId=null){
   const count=rows.filter(i=>packingStopIds(i).includes(stopId)).length;
   return '<details class="packing-selection-group"><summary><span class="packing-selection-title">'+esc(g.name)+'</span><span class="packing-selection-count" data-packing-count>'+count+'/'+rows.length+'</span></summary><div class="packing-selection-contents">'+rows.map(i=>'<label class="packing-select-row"><input type="checkbox" data-packing-select="'+esc(i.id)+'" '+(packingStopIds(i).includes(stopId)?'checked':'')+'><span>'+esc(i.title)+(i.packed?' <small class="muted">✓ preparado</small>':'')+'</span></label>').join('')+'</div></details>';
  }).join('');
- const a=modal(stop?(stop.packingProposal?'Equipaje de la propuesta · ':'Equipaje para ')+stop.name:'Añadir al equipaje',(stop?'<p class="small muted">Despliega cada contenedor y selecciona el material que necesitas.</p><div class="packing-selection">'+(catalog||'<p class="small muted">Todavía no hay material.</p>')+'</div>':'')+'<div class="field"><label>Contenedor de los nuevos objetos</label><select id="packing-container-select">'+packingContainerOptions(containerId||(stop&&groups.some(g=>g.id==='activity:'+stop.id)?'activity:'+stop.id:null))+'</select></div>'+packingScopeField('packing-new-scope')+'<p id="packing-new-scope-hint" class="small muted"></p><div class="field"><label>'+ (stop?'Añadir material nuevo (opcional)':'Objetos, uno por línea')+'</label><textarea id="packing-names" rows="4" maxlength="8050" placeholder="Botella de agua&#10;Chaqueta&#10;Cargador"></textarea></div>'+(stop?'<p class="small muted">Desmarcar solo desvincula el objeto de esta actividad.'+(stop.packingProposal?' Si se descarta definitivamente la propuesta, los objetos vinculados solo a ella se eliminarán; los demás se conservarán.':'')+'</p>':''),[{id:'cancel',label:'Cancelar'},{id:'save',label:stop?'Guardar selección':'Añadir',class:'primary'}]);
- bindPackingScopeHint($('#packing-container-select'),'packing-new-scope-hint');
+ const initialContainer=containerId||(stop&&groups.some(g=>g.id==='activity:'+stop.id)?'activity:'+stop.id:null);
+ const optionNew='<option value="__new_container__">＋ Crear contenedor nuevo…</option>';
+ const existing=stop?'<details class="packing-editor-section" id="packing-existing-section"><summary><span>Seleccionar material existente</span><small id="packing-existing-count">0 seleccionados</small></summary><div class="packing-editor-section-body"><div class="packing-selection">'+(catalog||'<p class="small muted">Todavía no hay material.</p>')+'</div></div></details>':'';
+ const fresh='<details class="packing-editor-section" id="packing-new-section" '+(stop?'':'open')+'><summary><span>Crear material nuevo</span><small id="packing-new-count">0 nuevos</small></summary><div class="packing-editor-section-body"><div class="field"><label for="packing-container-select">Contenedor</label><div class="packing-inline-container"><select id="packing-container-select">'+packingContainerOptions(initialContainer)+optionNew+'</select><div id="packing-create-inline" hidden><input id="packing-inline-name" aria-label="Nombre del nuevo contenedor" maxlength="160" placeholder="Nombre del contenedor"><button type="button" class="mini-btn primary" id="packing-inline-save" title="Guardar contenedor">Guardar</button><button type="button" class="mini-btn" id="packing-inline-cancel" aria-label="Cancelar nuevo contenedor" title="Cancelar">×</button></div></div><label id="packing-inline-scope-row" class="check-row small" hidden><input type="checkbox" id="packing-inline-private"> Contenedor solo para este coche</label></div>'+packingScopeField('packing-new-scope')+'<p id="packing-new-scope-hint" class="small muted"></p><div class="field"><label for="packing-names">Objetos nuevos (uno por línea)</label><textarea id="packing-names" rows="3" maxlength="8050" placeholder="Botella de agua&#10;Chaqueta&#10;Cargador"></textarea></div></div></details>';
+ const a=modal(stop?(stop.packingProposal?'Equipaje de la propuesta · ':'Equipaje para ')+stop.name:'Añadir al equipaje','<div class="packing-editor-sections">'+existing+fresh+'</div>'+(stop?'<p class="small muted packing-editor-note">Desmarcar solo desvincula.'+(stop.packingProposal?' Si se descarta la propuesta, se elimina únicamente su material exclusivo.':'')+'</p>':''),[{id:'cancel',label:'Cancelar'},{id:'save',label:stop?'Guardar selección':'Añadir',class:'primary'}]);
+ const select=$('#packing-container-select'),inline=$('#packing-create-inline'),inlineName=$('#packing-inline-name'),inlineSave=$('#packing-inline-save'),inlineCancel=$('#packing-inline-cancel'),inlineScope=$('#packing-inline-private'),inlineScopeRow=$('#packing-inline-scope-row'),names=$('#packing-names');
+ let previousContainer=select.value||'',creating=false;
+ function updateContainerEditor(){
+  const show=select.value==='__new_container__';
+  inline.hidden=!show;inlineScopeRow.hidden=!show;
+  a.save.disabled=show||creating;
+  if(show)inlineName.focus();
+  else previousContainer=select.value||'';
+ }
+ function resetContainerEditor(id){
+  select.innerHTML=packingContainerOptions(id||null)+optionNew;select.value=id||'';
+  inlineName.value='';inlineScope.checked=false;updateContainerEditor();
+  select.dispatchEvent(new Event('change'));
+ }
+ select.addEventListener('change',updateContainerEditor);
+ inlineCancel.onclick=()=>{if(!creating)resetContainerEditor(previousContainer)};
+ inlineSave.onclick=()=>accountTask(inlineSave,async()=>{
+  if(creating)return;
+  if(state.trip?.id!==trip||account.user?.id!==actor)throw new Error('El viaje ha cambiado.');
+  const name=inlineName.value.trim();if(!name||name.length>160)throw new Error('Escribe un nombre de contenedor válido.');
+  const id=uid();creating=true;a.save.disabled=true;select.disabled=true;inlineCancel.disabled=true;inlineName.disabled=true;inlineScope.disabled=true;
+  try{
+   await editPacking('container-create',{id,name,scope:inlineScope.checked?'car':'shared'});
+   if(state.trip?.id===trip&&account.user?.id===actor&&select.isConnected)resetContainerEditor(id);
+  }finally{
+   creating=false;select.disabled=false;inlineCancel.disabled=false;inlineName.disabled=false;inlineScope.disabled=false;
+   a.save.disabled=select.value==='__new_container__';
+  }
+ });
+ inlineName.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();inlineSave.click()}});
+ bindPackingScopeHint(select,'packing-new-scope-hint');
+ const countSelected=()=>{const count=$('#packing-existing-count');if(count)count.textContent=Array.from(document.querySelectorAll('[data-packing-select]')).filter(i=>i.checked).length+' seleccionados'};
+ const countNew=()=>{$('#packing-new-count').textContent=new Set(names.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)).size+' nuevos'};
+ names.addEventListener('input',countNew);countNew();
  if(stop)for(const group of document.querySelectorAll('.packing-selection-group')){
   const inputs=[...group.querySelectorAll('[data-packing-select]')],count=group.querySelector('[data-packing-count]');
-  const update=()=>{count.textContent=inputs.filter(i=>i.checked).length+'/'+inputs.length};
+  const update=()=>{count.textContent=inputs.filter(i=>i.checked).length+'/'+inputs.length;countSelected()};
   inputs.forEach(input=>input.addEventListener('change',update));update();
  }
+ countSelected();
  a.cancel.onclick=closeModal;a.save.onclick=()=>accountTask(a.save,async()=>{
   if(state.trip?.id!==trip)throw new Error('El viaje ha cambiado.');
+  if(creating||select.value==='__new_container__')throw new Error('Guarda o cancela primero el nuevo contenedor.');
   const titles=[...new Set($('#packing-names').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))],cid=$('#packing-container-select').value||null;
   if((!stop&&!titles.length)||titles.length>50||titles.some(x=>x.length>160))throw new Error('Añade entre 1 y 50 objetos de hasta 160 caracteres.');
   const rows=titles.map(title=>({id:uid(),title}));

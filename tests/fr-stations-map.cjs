@@ -1,7 +1,7 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const tjs=fs.readFileSync('fr-tariffs.js','utf8'),mjs=fs.readFileSync('fr-stations-map.js','utf8'),rjs=fs.readFileSync('routing-options.js','utf8');
 const helper=rjs.slice(rjs.indexOf('function tollValidCoord('),rjs.indexOf('// ORS country IDs'));
-const h=new Function('const routeProfile=t=>t?.tollOptions?.profile||"driving-car";'+helper+tjs+mjs+';return {frGroupStations,frOfficialRoute,frParseTariffs,frParseStations,frIsFrenchTollPoint,frLegSpatialIndex,FR_TARIFF_SOURCES,frStationLayerItems,frHideVectorTolls}')();
+const h=new Function('const routeProfile=t=>t?.tollOptions?.profile||"driving-car";'+helper+tjs+mjs+';return {frGroupStations,frOfficialRoute,frParseTariffs,frParseStations,frIsFrenchTollPoint,frLegSpatialIndex,FR_TARIFF_SOURCES,frStationLayerItems,frHideVectorTolls,frOfficialPopup}')();
 const groups=h.frGroupStations([{name:'ALPHA',display:'Alpha Entrée',coord:[2,46]},{name:'ALPHA',display:'Alpha Sortie',coord:[2.0003,46]},{name:'BETA',display:'Beta',coord:[2.13,46]},{name:'FAR',display:'Far',coord:[3,47]}]);
 assert.equal(groups.length,3);assert.equal(groups[0].members.length,2);
 const csv='gare_entree,gare_sortie,distance_tarifaire_km,tarif_classe_1,tarif_classe_2,tarif_classe_3,tarif_classe_4,tarif_classe_5\nALPHA,BETA,10,12.5,20,30,40,6\nBETA,ALPHA,10,13,21,31,41,7';
@@ -19,3 +19,23 @@ assert.equal(h.frStationLayerItems(map,groups,q,t,true).length,3);assert.equal(h
 assert.ok(fs.readFileSync('tools/package-pages.mjs','utf8').includes("'fr-stations-map.js'"));
 assert.ok(fs.readFileSync('sw.js','utf8').includes('fr-stations-map.js?v=62'));
 console.log('PASS: official station grouping, route proximity, automatic price class, non-French preservation, visibility and packaging');
+
+const future={stops:[{id:'a',date:'2027-07-01'},{id:'b',date:'2027-07-01'}]};
+const fq=h.frOfficialRoute(future,[leg],groups,[table],1);
+assert.equal(fq.candidates[0].referenceOnly,true);assert.equal(fq.total,null);assert.equal(fq.referenceTotal,12.5);
+const folder='data/fr-tariffs/';
+if(fs.existsSync(folder+'stations-2025.csv')){
+ const stations=h.frParseStations(fs.readFileSync(folder+'stations-2025.csv','utf8')),realGroups=h.frGroupStations(stations);
+ assert.equal(stations.length,1266);assert.ok(realGroups.length<stations.length&&realGroups.length>600);
+ const area=h.frParseTariffs(fs.readFileSync(folder+'area-2026-02.csv','utf8'),h.FR_TARIFF_SOURCES[1]),aprr=h.frParseTariffs(fs.readFileSync(folder+'aprr-2026-02.csv','utf8'),h.FR_TARIFF_SOURCES[0]);
+ // Synthetic connectors between actual station coordinates: prove the price integration without claiming a road geometry test.
+ for(const [a,b,price,tariffTable] of [['AIX NORD','RUMILLY',1.7,area],['BEAUPONT','BEAUREPAIRE',2.6,aprr]]){
+  const aa=realGroups.find(g=>g.names.has(a)),bb=realGroups.find(g=>g.names.has(b));
+  assert.ok(aa&&bb);
+  const road={...leg,geometry:[aa.coord,[(aa.coord[0]+bb.coord[0])/2,(aa.coord[1]+bb.coord[1])/2],bb.coord]};
+  const real=h.frOfficialRoute(t,[road],[aa,bb],[tariffTable],1);
+  assert.equal(real.candidates.length,1);assert.equal(real.candidates[0].price,price);
+  console.log(tariffTable.source.id+': '+a+' → '+b+' = '+price+' EUR (original CSV, synthetic road fixture)');
+ }
+ console.log('Official source: '+stations.length+' points, '+realGroups.length+' spatial groups');
+}

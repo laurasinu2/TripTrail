@@ -752,3 +752,5 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 :root[data-theme="dark"] .toll-map-popup .toll-map-price{color:#ff7886}
 .toll-map-popup small{display:block;font-size:.7rem;line-height:1.35}
 .toll-map-popup .mini-btn{justify-self:start}
+
+.vignette-summary{border-left:3px solid #b77916;padding-left:8px;margin:6px 0}.vignette-summary p{margin:4px 0}

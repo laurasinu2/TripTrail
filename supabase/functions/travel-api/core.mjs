@@ -14,8 +14,10 @@ export function normalizeORS(data,request){
   coordinates.forEach(point);const p=feature.properties||{};
   if(![p.summary?.distance,p.summary?.duration].every(v=>Number.isFinite(v)&&v>=0))throw new TravelError('Invalid ORS summary.',502);
   const tollways=p.extras?.tollways?.values||[],covered=tollways.length&&tollways[0][0]===0&&tollways.at(-1)[1]===coordinates.length-1&&tollways.every((v,i)=>Array.isArray(v)&&v.length===3&&v[1]>=v[0]&&(!i||v[0]===tollways[i-1][1])&&[0,1].includes(v[2]));
+  const ranges=key=>(p.extras?.[key]?.values||[]).filter(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isInteger)&&v[0]>=0&&v[1]>v[0]&&v[1]<coordinates.length);
+  const countryRanges=ranges('countryinfo'),wayCategoryRanges=ranges('waycategory');
   const hasTolls=tollways.some(v=>v[2]===1),confirmedTollFree=!!(request.avoidTolls&&covered&&!hasTolls&&!p.warnings?.length);
-  return {provider:'ors',geometry:coordinates,distanceKm:p.summary.distance/1000,durationSec:p.summary.duration,segments:p.segments||[],wayPoints:p.way_points||[0,coordinates.length-1],tollSections:tollways.filter(v=>v[2]===1).map(([start,end])=>({start,end,entry:coordinates[start],exit:coordinates[end]})),confirmedTollFree,hasTolls,tollCoverage:!!covered,warnings:p.warnings||[],profile:request.profile,avoidTolls:request.avoidTolls};
+  return {provider:'ors',geometry:coordinates,distanceKm:p.summary.distance/1000,durationSec:p.summary.duration,segments:p.segments||[],wayPoints:p.way_points||[0,coordinates.length-1],countryRanges,wayCategoryRanges,tollSections:tollways.filter(v=>v[2]===1).map(([start,end])=>({start,end,entry:coordinates[start],exit:coordinates[end]})),confirmedTollFree,hasTolls,tollCoverage:!!covered,warnings:p.warnings||[],profile:request.profile,avoidTolls:request.avoidTolls};
  });
 }
 export function vehicleOptions(input={}){
@@ -95,7 +97,7 @@ export function createTravelService({rpc,fetch:request=fetch,env={},now=()=>Date
   return route.segments.map((segment,i)=>{
    const start=route.wayPoints[i],end=route.wayPoints[i+1];if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<=start||end>=route.geometry.length||![segment.distance,segment.duration].every(n=>Number.isFinite(n)&&n>=0))throw new TravelError('Invalid ORS segment.',502);
    const sections=route.tollSections.filter(s=>s.end>start&&s.start<end).map(s=>({start:Math.max(s.start,start)-start,end:Math.min(s.end,end)-start,entry:route.geometry[Math.max(s.start,start)],exit:route.geometry[Math.min(s.end,end)]}));
-   return {provider:'ors',geometry:route.geometry.slice(start,end+1),segments:[segment],wayPoints:[0,end-start],profile:route.profile,avoidTolls:route.avoidTolls,distanceKm:segment.distance/1000,durationSec:segment.duration,tollSections:sections,hasTolls:sections.length>0,tollCoverage:route.tollCoverage,confirmedTollFree:!!(route.avoidTolls&&route.tollCoverage&&!sections.length&&!route.warnings.length),warnings:route.warnings};
+   return {provider:'ors',geometry:route.geometry.slice(start,end+1),segments:[segment],wayPoints:[0,end-start],profile:route.profile,avoidTolls:route.avoidTolls,distanceKm:segment.distance/1000,durationSec:segment.duration,tollSections:sections,countryRanges:(route.countryRanges||[]).filter(v=>v[1]>start&&v[0]<end).map(v=>[Math.max(v[0],start)-start,Math.min(v[1],end)-start,v[2]]),wayCategoryRanges:(route.wayCategoryRanges||[]).filter(v=>v[1]>start&&v[0]<end).map(v=>[Math.max(v[0],start)-start,Math.min(v[1],end)-start,v[2]]),hasTolls:sections.length>0,tollCoverage:route.tollCoverage,confirmedTollFree:!!(route.avoidTolls&&route.tollCoverage&&!sections.length&&!route.warnings.length),warnings:route.warnings};
   });
  }
  function mergeLegs(legs){let offset=0;const sections=[];for(const leg of legs){sections.push(...leg.tollSections.map(s=>({...s,start:s.start+offset,end:s.end+offset})));offset+=leg.geometry.length}
@@ -103,7 +105,7 @@ export function createTravelService({rpc,fetch:request=fetch,env={},now=()=>Date
  }
  async function directions(user,body){
   const {profile,params}=routeParams(body),access=body.tripId?await rpc('tt_travel_trip_access',{p_user:user,p_trip:body.tripId}):'local';if(access==='forbidden')throw new TravelError('Trip access denied.',403);
-  const key=await hash({service:'ors-v3',profile,params}),legParams=params.coordinates.slice(1).map((_,i)=>routeParams({...body,alternatives:false},params.coordinates.slice(i,i+2)).params),legKeys=await Promise.all(legParams.map(params=>hash({service:'ors-v3',profile,params})));
+  const key=await hash({service:'ors-v4-country-ranges',profile,params}),legParams=params.coordinates.slice(1).map((_,i)=>routeParams({...body,alternatives:false},params.coordinates.slice(i,i+2)).params),legKeys=await Promise.all(legParams.map(params=>hash({service:'ors-v4-country-ranges',profile,params})));
   async function cached(){const all=await rpc('tt_route_cache_get',{p_keys:[key,...legKeys]});if(all[key]){await hit('ors_directions');return structuredClone(all[key].routes)}if(!body.alternatives&&legKeys.every(k=>all[k])){await hit('ors_directions');const legs=legKeys.map(k=>structuredClone(all[k].routes[0]));return params.coordinates.length===2?legs:[mergeLegs(legs)]}return null}
   const routes=await queued('ors_directions',key,cached,async()=>{
    const previous=await rpc('tt_route_cache_get',{p_keys:body.alternatives?[]:legKeys}),legs=[];

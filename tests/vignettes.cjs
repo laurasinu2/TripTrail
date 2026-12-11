@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const s=fs.readFileSync('routing-options.js','utf8'),code=s.slice(s.indexOf('function tollValidCoord('),s.indexOf('function tollMarkerPopup('));
+const h=new Function(code+';return {vignettePlan,vignetteRoadSections,tollRouteMarkerData,tollMarkerKind}')();
+const leg={legKey:'["a","b"]',geometry:[[6,46],[6.1,46],[6.2,46],[6.3,46],[6.4,46]],countryRanges:[[0,1,70],[1,4,193]],wayCategoryRanges:[[0,4,1]],tollSections:[{start:2,end:4}]};
+const t={stops:[{id:'a',date:'2026-12-20'},{id:'b',date:'2026-12-20'}],car:{}};
+const p=h.vignettePlan(t,[leg,leg]);assert.equal(p.length,1);assert.deepEqual(p[0].coord,leg.geometry[1]);assert.equal(p[0].price,40);
+assert.equal(h.vignettePlan({...t,car:{vignetteYears:{CH:[2027]}}},[leg])[0].price,0);
+assert.equal(h.vignettePlan(t,[{...leg,tollSections:[]}]).length,0);
+assert.equal(h.vignettePlan(t,[{...leg,countryRanges:[]}]).length,0);
+assert.equal(h.vignetteRoadSections(leg).length,0);
+assert.equal(h.tollMarkerKind({record:{toll_type:'booth'}}),'booth');
+assert.equal(h.tollRouteMarkerData([leg],[{legKey:leg.legKey,longitude:6.3,latitude:46,toll_type:'booth'}]).length,1);
+console.log('PASS: Swiss border marker, deduplication, acquired pass, no false country fee, physical booth preserved');

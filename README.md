@@ -216,3 +216,8 @@ Títulos de contenedor destacados y selector múltiple con desplegables, contado
 ### Equipaje compartido entre coches (v49)
 
 Aplicar `supabase/add-shared-packing.sql` antes de usar la versión. Un catálogo por grupo de viaje, filtrado en servidor por coche. Los contenedores y objetos nuevos son compartidos por defecto; se puede restringir cada uno. Un contenedor privado limita todos sus objetos; una restricción individual dentro de un contenedor compartido solo se muestra en su coche. La primera consulta importa el equipaje anterior de cada coche conservando su privacidad, estado de preparación y asociaciones. Los datos antiguos siguen como copia histórica en el documento del coche; el catálogo nuevo es la fuente de verdad. No usar simultáneamente versiones anteriores que escriban en el inventario antiguo. Cambiar de coche y actualizar sincroniza las listas. El catálogo no se incluye todavía en las exportaciones locales antiguas.
+
+
+### Enlaces de paradas y propuestas (v50)
+
+Tres campos opcionales: `placeUrl`, `ticketsUrl`, `activityUrl`. Se guardan en el JSON de paradas y propuestas, se mantienen al elegir una ubicación en el mapa y al aprobar la propuesta. Visibles en las tarjetas, itinerario, detalles de propuestas, mapa y navegación; solo se muestran enlaces rellenados y válidos. Se aceptan URL HTTP/HTTPS, sin credenciales ni caracteres de control; se abren en otra pestaña con noopener noreferrer. No se consultan ni descargan las páginas enlazadas. Sin cambios SQL.

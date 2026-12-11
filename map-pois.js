@@ -35,7 +35,7 @@ function openImmediateStop(point,existing=null){
  if(!validMapPoint(point)||!state.trip)return;
  const tripId=state.trip.id,admin=isTripAdmin(),shared=isShared(),actor=account.user?.id;
  const initial=point.name||point.display_name?.split(',')[0]||'Parada improvisada';
- const a=modal('Ir ahora', '<p class="notice">La salida se registrará con la hora de confirmación. '+(admin?'Añadir o actualizar la parada en el horario.':'Enviar una propuesta para que el administrador la autorice.')+'</p><div class="field"><label for="now-name">Nombre</label><input id="now-name" maxlength="160" value="'+esc(initial)+'" required></div>'+(admin?'':'<div class="field"><label for="now-reason">Motivo</label><textarea id="now-reason" required maxlength="4000"></textarea></div><div class="field"><label for="now-cost">Coste estimado (€)</label><input id="now-cost" type="number" min="0" max="9999999999.99" step="0.01" value="0" required></div>')+'<p class="small muted">La hora de llegada se calculará con los tramos disponibles desde la parada anterior; la navegación externa utiliza tu ubicación actual. No se registra tu ubicación GPS.</p>',[{id:'cancel',label:'Cancelar'},{id:'save',label:admin?'Guardar e ir ahora':'Proponer e ir ahora',class:'primary'}],'Ruta');
+ const a=modal('Ir ahora', '<p class="notice">La salida se registrará con la hora de confirmación. '+(admin?'Añadir o actualizar la parada en el horario.':'Enviar una propuesta para que el administrador la autorice.')+'</p><div class="field"><label for="now-name">Nombre</label><input id="now-name" maxlength="160" value="'+esc(initial)+'" required></div>'+stopLinkFields(existing||point)+(admin?'':'<div class="field"><label for="now-reason">Motivo</label><textarea id="now-reason" required maxlength="4000"></textarea></div><div class="field"><label for="now-cost">Coste estimado (€)</label><input id="now-cost" type="number" min="0" max="9999999999.99" step="0.01" value="0" required></div>')+'<p class="small muted">La hora de llegada se calculará con los tramos disponibles desde la parada anterior; la navegación externa utiliza tu ubicación actual. No se registra tu ubicación GPS.</p>',[{id:'cancel',label:'Cancelar'},{id:'save',label:admin?'Guardar e ir ahora':'Proponer e ir ahora',class:'primary'}],'Ruta');
  a.cancel.onclick=closeModal;
  a.save.onclick=()=>accountTask(a.save,async()=>{
   if(state.trip?.id!==tripId||account.user?.id!==actor||isTripAdmin()!==admin)throw new Error('El viaje o los permisos han cambiado.');
@@ -44,7 +44,7 @@ function openImmediateStop(point,existing=null){
   if(existing&&admin&&!original)throw new Error('La parada ya no está disponible.');
   if(original?.isDeparture)throw new Error('El punto de salida original no se modifica con Ir ahora. Selecciona otro punto.');
   const now=new Date(),clock=clockFields(now);
-  const draft=immediateStopFields({name,lat:point.lat,lng:point.lng,address:point.address||point.display_name||Number(point.lat).toFixed(5)+', '+Number(point.lng).toFixed(5),type:point.type||'Parada',emoji:validStopEmoji(point.emoji),osm_type:point.osm_type||null,osm_id:point.osm_id||null,notes:original?.notes||''},now,admin&&!t.stops.length);
+  const draft=immediateStopFields({name,...collectStopLinks(),lat:point.lat,lng:point.lng,address:point.address||point.display_name||Number(point.lat).toFixed(5)+', '+Number(point.lng).toFixed(5),type:point.type||'Parada',emoji:validStopEmoji(point.emoji),osm_type:point.osm_type||null,osm_id:point.osm_id||null,notes:original?.notes||''},now,admin&&!t.stops.length);
   if(admin){
    const before=structuredClone(t);
    try{
@@ -78,6 +78,8 @@ function stopNavigationPopup(stop,proposal=false){
  const title=document.createElement('strong');title.textContent=stop.name;
  const type=document.createElement('div');type.className='small muted';type.textContent=stop.type||'Parada';
  menu.append(title,type);
+ // Proposal popups already include the links through suggestionDescription.
+ if(!proposal){const links=stopLinksHTML(stop);if(links){const holder=document.createElement('div');holder.innerHTML=links;menu.append(holder)}}
  if(!proposal&&state.trip?.stops.some(s=>s.id===stop.id)&&typeof packingForStop==='function'){
   const n=packingForStop(stop.id).length,button=routeWorkspaceButton('Equipaje','point-packing');
   button.innerHTML=packingIcon()+' <span>Equipaje'+(n?' ('+n+')':'')+'</span>';
@@ -89,7 +91,7 @@ const openNavigationBeforeExternal=openNavigation;
 openNavigation=function(stop){
  if(!stop)return;
  openNavigationBeforeExternal(stop);
- const body=$('#navBody');if(body)body.prepend(externalNavLinks(stop));
+ const body=$('#navBody');if(body){body.prepend(externalNavLinks(stop));const links=stopLinksHTML(stop);if(links)body.insertAdjacentHTML('afterbegin',links)}
 };
 const pointContentBeforeNavigation=workspacePointContent;
 workspacePointContent=function(map,point,place=null){

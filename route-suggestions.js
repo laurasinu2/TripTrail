@@ -57,7 +57,7 @@ function voteAvatar(vote){
 }
 function suggestionDescription(s){
   const shown=displayedSuggestion(s);
-  return `<strong>${esc(s.stop.name)}</strong><div>${proposalDateLabel(s,shown)}</div><p>${esc(s.reason)}</p>${s.stop.notes?`<p>${esc(s.stop.notes)}</p>`:''}<span>${money(s.estimated_cost)} - ${esc(contributorName(s.created_by))}</span>`;
+  return `<strong>${esc(s.stop.name)}</strong><div>${proposalDateLabel(s,shown)}</div><p>${esc(s.reason)}</p>${s.stop.notes?`<p>${esc(s.stop.notes)}</p>`:''}${stopLinksHTML(s.stop)}<span>${money(s.estimated_cost)} - ${esc(contributorName(s.created_by))}</span>`;
 }
 function suggestionCard(s){
   const shown=displayedSuggestion(s);

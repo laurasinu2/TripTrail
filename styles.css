@@ -599,3 +599,15 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 .packing-scope-shared{color:var(--muted)}
 .packing-scope-car{color:var(--accent-text);border-color:var(--accent-text)}
 .packing-container-heading .packing-scope{margin-left:0}
+
+
+/* Optional external place, ticket and activity links on stops and proposals. */
+.stop-link-fields{min-width:0;margin:12px 0;padding:12px;border:1px solid var(--control-line);border-radius:12px}
+.stop-link-fields legend{font-weight:700;padding:0 6px}
+.stop-link-fields .field{margin-bottom:10px}
+.stop-link-fields p{margin:4px 0}
+.stop-external-links{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0;align-items:center}
+.stop-external-link{display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:4px 7px;border:1px solid var(--control-line);border-radius:8px;font-size:.75rem;font-weight:650;color:var(--accent-text);text-decoration:none;line-height:1.3;max-width:100%}
+.stop-external-link:hover{text-decoration:underline}
+.stop-external-link:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.leaflet-popup-content .stop-external-links{gap:4px}

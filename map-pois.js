@@ -1,5 +1,6 @@
 // Static OpenStreetMap vector tiles, shared by every enabled filter.
 const poiCategories={
+ tolls:{label:'Peajes',emoji:'🔴',type:'Peaje',color:'#c92136'},
  parking:{label:'Parkings',emoji:'🅿️',type:'Parking',color:'#1769d2'},
  peaks:{label:'Picos',emoji:'🏔️',type:'Mirador',color:'#73503a'},
  ski:{label:'Esquí y remontes',emoji:'🎿',type:'Actividad',color:'#087ca7'},
@@ -107,6 +108,7 @@ function poiCategoryFor(layer,p={}){
  if(layer==='mountain_peak')return 'peaks';
  if(layer==='place')return ['town','village','hamlet'].includes(cls)?'towns':null;
  if(layer!=='poi')return null;
+ if(['toll_booth','toll_gantry'].includes(sub)||['toll_booth','toll_gantry'].includes(cls))return 'tolls';
  if(sub==='parking'||cls==='parking')return 'parking';
  if(sub==='supermarket'||cls==='supermarket')return 'supermarkets';
  if(sub==='fuel'||cls==='fuel'&&sub!=='charging_station')return 'fuel';
@@ -124,6 +126,7 @@ function poiFeatureVisible(category,p,zoom,selected){
 function poiStyle(layer,p,zoom,selected){
  const category=poiCategoryFor(layer,p);
  if(!poiFeatureVisible(category,p,zoom,selected))return [];
+ if(category==='tolls'&&typeof L!=='undefined'&&typeof tollSymbolSVG==='function')return {icon:L.icon({iconUrl:'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(tollSymbolSVG(18)),iconSize:[18,18],iconAnchor:[9,9]}),bubblingMouseEvents:false,poiCategory:'tolls'};
  const color=poiCategories[category].color;
  return {radius:zoom>=14?7:5,weight:1.6,color:'#fff',fill:true,fillColor:color,fillOpacity:0.94,opacity:1,bubblingMouseEvents:false,poiCategory:category};
 }
@@ -178,6 +181,13 @@ function vectorPoiPopup(map,event){
  const props=event.layer.properties||{},category=event.layer.options?.poiCategory||['poi','place','mountain_peak'].map(layer=>poiCategoryFor(layer,props)).find(k=>k&&poiState.selected.has(k));
  // Every visible symbol is styled with its category. Unknown properties must not invent a destination type.
  if(!category||!poiState.selected.has(category)||!validMapPoint(event.latlng))return;
+ if(category==='tolls'){
+  const coord=[event.latlng.lng,event.latlng.lat],active=typeof tollMapMarkers!=='undefined'?tollMapMarkers.find(m=>tollDistanceM(m._ttTollPoint?.coord,coord)<=70):null;
+  if(event.originalEvent){L.DomEvent.stopPropagation(event.originalEvent);event.originalEvent._stopped=true}
+  if(active&&map.hasLayer(active)){active.openPopup();return}
+  const name=String(props.name||props['name:es']||props.name_en||props.ref||'Peaje').slice(0,160);
+  L.popup({maxWidth:250}).setLatLng(event.latlng).setContent(tollMarkerPopup({name,onRoute:false})).openOn(map);return;
+ }
  const cat=poiCategories[category],name=String(props.name||props['name:es']||props.name_en||cat.label).slice(0,160);
  const point={lat:event.latlng.lat,lng:event.latlng.lng,name,display_name:name,type:cat.type,emoji:cat.emoji};
  if(event.originalEvent){L.DomEvent.stopPropagation(event.originalEvent);event.originalEvent._stopped=true}
@@ -199,7 +209,7 @@ async function syncPoiLayer(){
   for(const id of ['poi','place','mountain_peak'])styles[id]=(p,zoom)=>poiStyle(id,p,zoom,poiState.selected);
   // One grid and one tile dataset for all selected categories, not a separate query for each filter.
   const layer=L.vectorGrid.protobuf(config.url,{
-   vectorTileLayerStyles:styles,rendererFactory:L.canvas.tile,interactive:true,bubblingMouseEvents:false,
+   vectorTileLayerStyles:styles,rendererFactory:L.svg.tile,interactive:true,bubblingMouseEvents:false,
    minZoom:POI_MIN_ZOOM,maxNativeZoom:config.maxNativeZoom,maxZoom:19,tms:config.tms,
    updateWhenIdle:true,updateWhenZooming:false,keepBuffer:1,zIndex:5,
    attribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">© OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
@@ -218,7 +228,7 @@ async function syncPoiLayer(){
 }
 function setupPoiFilters(){
  const tools=document.querySelector('.map-tools');if(!tools||tools.querySelector('.poi-filter'))return;
- const trip=state.trip?.id;if(poiState.trip!==trip){detachPoiLayer();poiState.trip=trip;poiState.selected.clear()}
+ const trip=state.trip?.id;if(poiState.trip!==trip){detachPoiLayer();poiState.trip=trip;poiState.selected.clear();poiState.selected.add('tolls')}
  const details=document.createElement('details');details.className='poi-filter';
  const summary=document.createElement('summary');summary.className='poi-layer-button';summary.title='Capas del mapa';summary.setAttribute('aria-label','Capas del mapa');
  summary.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8l10-5Z"/><path d="m2 12 10 5 10-5M2 16l10 5 10-5"/></svg><span class="poi-layer-count" hidden></span>';
@@ -234,7 +244,7 @@ function setupPoiFilters(){
  const clear=routeWorkspaceButton('Ocultar todo','poi-clear');
  clear.onclick=()=>{poiState.selected.clear();for(const input of grid.querySelectorAll('input'))input.checked=false;updateCount();syncPoiLayer()};
  const status=document.createElement('p');status.className='small muted';status.setAttribute('aria-live','polite');poiState.status=status;
- const hint=document.createElement('p');hint.className='small muted';hint.textContent='Activa una capa y sus puntos aparecen automáticamente. Los detalles pequeños se muestran al acercar el mapa.';
+ const hint=document.createElement('p');hint.className='small muted';hint.textContent='Los peajes del mapa están activados por defecto. Los de tu ruta aparecen destacados; acerca el mapa para ver otros puntos cartografiados.';
  const attribution=document.createElement('a');attribution.href='https://www.openstreetmap.org/copyright';attribution.target='_blank';attribution.rel='noopener noreferrer';attribution.textContent='OpenFreeMap · © OpenMapTiles · OpenStreetMap';
  const buttons=document.createElement('div');buttons.className='row wrap';buttons.append(clear);
  updateCount();status.textContent=describePoiZoom(state.map);

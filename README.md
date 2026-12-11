@@ -241,3 +241,8 @@ El botón de mochila abre directamente el selector de material, también desde e
 ### Selector compacto de equipaje (v54)
 
 Paradas y propuestas: dos desplegables independientes, selección existente y creación de nuevos objetos, con contadores. El selector de destino permite crear un contenedor en línea, con nombre y opción exclusiva del coche. Guardar el contenedor lo crea inmediatamente y lo selecciona sin perder las marcas ni los nombres de objetos pendientes. Cancelar la creación vuelve al destino previo. Cancelar el formulario principal no elimina contenedores ya guardados. Sin cambios SQL.
+
+
+### Peajes visibles en el mapa (v55)
+
+Los límites de tramos de peaje detectados por ORS se muestran siempre en la ruta confirmada (entrada/salida), incluso sin una consulta de precios. No necesariamente coinciden con cabinas físicas. La capa de peajes de OpenFreeMap está activa por defecto y muestra puntos pequeños cuando están incluidos en las teselas de la zona y nivel de zoom. Los marcadores de ruta son círculos rojos de 32 px, por delante de otras marcas; los puntos de teselas usan 18 px. Al pulsar se muestra nombre y tarifa disponible; los datos no registrados siguen como precio no disponible, nunca cero. Las consultas de tarifas siguen siendo manuales y se pueden iniciar desde un marcador de ruta; no hay solicitudes extra a ORS ni Overpass al abrir el mapa. El selector de día filtra los marcadores de ruta. Sin SQL ni cambios en la función de Supabase.

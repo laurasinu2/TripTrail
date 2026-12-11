@@ -740,3 +740,15 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 #packing-inline-scope-row{padding:4px 0}
 #packing-inline-scope-row input{width:18px;height:18px;min-height:18px}
 @media(max-width:480px){#packing-create-inline{flex-basis:100%}.packing-editor-section>summary{gap:5px;padding:8px}.packing-editor-section>summary>small{font-size:.68rem}}
+
+
+/* Toll points: small red map icons, larger route icons above other markers. */
+.toll-map-marker{background:none;border:0}
+.toll-map-marker svg{display:block;filter:drop-shadow(0 2px 3px #0006)}
+.toll-map-marker-active svg{filter:drop-shadow(0 0 2px #fff) drop-shadow(0 2px 4px #0007)}
+.toll-map-popup{display:grid;gap:4px;min-width:145px;max-width:230px}
+.toll-map-popup strong{font-size:.92rem;line-height:1.3}
+.toll-map-popup .toll-map-price{font-size:1.02rem;font-weight:800;margin:3px 0;color:#c92136}
+:root[data-theme="dark"] .toll-map-popup .toll-map-price{color:#ff7886}
+.toll-map-popup small{display:block;font-size:.7rem;line-height:1.35}
+.toll-map-popup .mini-btn{justify-self:start}

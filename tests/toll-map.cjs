@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const s=fs.readFileSync('routing-options.js','utf8'),p=fs.readFileSync('map-pois.js','utf8');
+const code=s.slice(s.indexOf('function tollSymbolSVG('),s.indexOf('function tollMarkerPopup('));
+const h=new Function(code+';return {tollSectionPoints,tollRouteMarkerData,tollSymbolSVG}')();
+const leg={legKey:'["a","b"]',geometry:[[2,41],[2.01,41],[2.02,41],[2.03,41]],tollSections:[{start:0,end:1,entry:[2,41],exit:[2.01,41]},{start:1,end:3,entry:[2.01,41],exit:[2.03,41]}]};
+const bare=h.tollRouteMarkerData([leg]);assert.equal(bare.length,2);assert.equal(bare[0].kind,'entry');assert.equal(bare[1].kind,'exit');assert.equal(bare[0].toId,'b');
+assert.equal(h.tollRouteMarkerData([{...leg,tollSections:[]}]).length,0);
+const priced=h.tollRouteMarkerData([leg],[{longitude:2,latitude:41,legKey:leg.legKey,toll_name:'A',price:4,currency:'EUR'}]);assert.equal(priced.length,2);assert.equal(priced[0].record.price,4);assert.equal(priced[1].record,undefined);
+assert.equal(h.tollRouteMarkerData([leg],[{longitude:2.02,latitude:41,legKey:leg.legKey,toll_name:'B'}]).length,3);
+assert.ok(h.tollSymbolSVG(32).includes('#c92136'));assert.ok(p.includes("poiState.selected.add('tolls')"));assert.ok(p.includes("['toll_booth','toll_gantry']"));assert.ok(s.includes('zIndexOffset:1500'));
+console.log('PASS: cached toll endpoints, contiguous ranges, quote association, icon and default layer');

@@ -166,26 +166,36 @@ function frTollRouteSummary(q){
  const rows=q.candidates||[],total=q.total;
  return '<p><strong>'+(total!==null?esc(priceText(total,'EUR'))+' · subtotal estimado':rows.length?'Tarifas de referencia o alternativas disponibles':'Sin tarifas asociadas a esta ruta en APRR/AREA')+'</strong></p>'+(q.referenceTotal!==null?'<p class="small muted">Referencia de febrero 2026 (fuera de vigencia): '+esc(priceText(q.referenceTotal,'EUR'))+'</p>':'')+'<p class="small muted">'+q.hits.length+' estaciones próximas al recorrido · '+q.stationCount+' puntos del fichero oficial. No es el total de Francia.</p>'+rows.map(m=>'<div class="fr-tariff-row">'+esc(m.fromName+' → '+m.toName)+' <strong>'+esc(priceText(m.price,'EUR'))+'</strong><small>'+esc(m.source.id+' · clase '+m.vehicleClass+(m.ambiguous?' · posible cobro alternativo, no sumado':m.referenceOnly?' · referencia febrero 2026, no vigente':' · estimación por recorrido'))+'</small></div>').join('')+(q.errors.length?'<p class="small muted">'+esc(q.errors.join(' · '))+'</p>':'');
 }
+// A station popup is scoped to the selected physical station, never the trip subtotal.
 function frOfficialPopup(group,groups,q,t,active){
  const root=document.createElement('div');root.className='toll-popup toll-map-popup fr-official-popup';
- const add=(tag,txt,cls)=>{const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;root.append(e);return e};
- add('strong',group.display||group.name);
- if(groups.length>1)add('p',groups.map(g=>g.display).join(' · '),'small muted');
- add('div',active?'Estación oficial próxima a tu recorrido':'Estación oficial de peaje','small muted');
- const ids=new Set(groups.map(g=>g.id)),own=(q?.candidates||[]).filter(p=>ids.has(p.entryId)||ids.has(p.exitId));
- for(const m of own){
-  add('p',priceText(m.price,'EUR'),'fr-route-price');
-  add('div',m.fromName+' → '+m.toName,'small');
-  add('small',m.source.id+' · clase '+m.vehicleClass+' · '+(m.referenceOnly?'referencia de febrero 2026, no vigente · ':'')+(m.ambiguous?'pareja alternativa, no sumada':'un solo cobro estimado, no sumar entrada y salida'),'muted');
+ const add=(parent,tag,txt,cls)=>{const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;parent.append(e);return e};
+ const choices=[group,...groups.filter(g=>g.id!==group.id)];
+ const title=add(root,'strong',group.display||group.name);
+ if(choices.length>1){
+  const label=add(root,'label','Estaciones agrupadas en este punto','small muted');
+  const select=document.createElement('select');select.setAttribute('aria-label','Seleccionar estación');
+  for(const g of choices){const option=document.createElement('option');option.value=g.id;option.textContent=g.display||g.name;select.append(option)}
+  select.value=group.id;label.append(select);
+  select.addEventListener('change',()=>show(choices.find(g=>g.id===select.value)||group));
  }
- if(!own.length)add('p',!q?(t.routeCache?.signature===routeSignature(t)?'Cargando tarifas de la ruta…':'Calcula Carreteras para asociar tarifas.'):active?'Este recorrido no tiene una pareja de tarifa identificada en los catálogos APRR/AREA.':'No se ha identificado este punto en tu ruta.','small muted');
- const heading=add('strong','Tarifas de tu ruta');
- const rows=(q?.candidates||[]).filter(m=>!own.includes(m));
- if(rows.length)for(const m of rows)add('div',m.fromName+' → '+m.toName+': '+priceText(m.price,'EUR')+(m.ambiguous?' (alternativa)':'')+(m.referenceOnly?' (referencia 2026)':''),'small');
- if(q?.total!=null)add('p','Subtotal estimado: '+priceText(q.total,'EUR')+' (cobertura parcial)','fr-route-price');
- if(q?.referenceTotal!=null)add('p','Subtotal de referencia 2026: '+priceText(q.referenceTotal,'EUR')+' (no vigente)','small muted');
- if(!q?.candidates?.length)add('p',q?'Los catálogos no cubren todos los operadores franceses.':t.routeCache?.signature===routeSignature(t)?'Cargando datos locales…':'Sin recorrido calculado.','small muted');
- add('small',FR_STATION_ATTRIBUTION,'muted');
+ const body=document.createElement('div');root.append(body);
+ function show(selected){
+  title.textContent=selected.display||selected.name;body.replaceChildren();
+  const onRoute=q?!!q.hits?.some(h=>h.groupId===selected.id):active&&selected.id===group.id;
+  add(body,'div',onRoute?'Estación oficial próxima a tu recorrido':'Estación oficial de peaje','small muted');
+  const own=(q?.candidates||[]).filter(p=>p.entryId===selected.id||p.exitId===selected.id);
+  for(const m of own){
+   const entry=m.entryId===selected.id,exit=m.exitId===selected.id;
+   add(body,'p',priceText(m.price,'EUR'),'fr-route-price');
+   add(body,'div',m.fromName+' → '+m.toName,'small');
+   add(body,'small',m.source.id+' · clase '+m.vehicleClass+(entry&&!exit?' · Entrada (tarifa del recorrido)':exit&&!entry?' · Salida (tarifa del recorrido)':' · Tarifa del recorrido'),'muted');
+   add(body,'small',(m.referenceOnly?'Referencia febrero 2026, no vigente. ':'')+(m.ambiguous?'Posible pareja alternativa; no sumada.':'Un único cobro por recorrido; no sumar entrada y salida.'),'muted');
+  }
+  if(!own.length)add(body,'p',!q?(t.routeCache?.signature===routeSignature(t)?'Cargando tarifas de esta estación…':'Calcula Carreteras para asociar tarifas.'):onRoute?'Sin tarifa asociada a esta estación en APRR/AREA.':'Esta estación no tiene una tarifa asociada a tu recorrido.','small muted');
+  add(body,'small',FR_STATION_ATTRIBUTION,'muted');
+ }
+ show(group);
  return root;
 }
 function frVisibleHit(hit,t){
@@ -233,7 +243,9 @@ function frDrawOfficialMarkers(map=frOfficialState.map,t=state.trip){
    marker.bindPopup(()=>frOfficialPopup(entry.item.group,entry.item.groups,entry.q,t,entry.item.active),{maxWidth:330});
    marker.addTo(map);
   }else{
+   const changedQuote=entry.q!==q;
    entry.item=item;entry.q=q;
+   if(changedQuote&&entry.marker.isPopupOpen())entry.marker.setPopupContent(frOfficialPopup(item.group,item.groups,q,t,item.active));
    entry.marker.setLatLng([item.coord[1],item.coord[0]]);
    if(entry.signature!==signature){entry.marker.setIcon(L.divIcon({className:'toll-map-marker fr-official-marker',html:tollSymbolSVG(size),iconSize:[size,size],iconAnchor:[size/2,size/2]}));entry.marker.setZIndexOffset(item.active?1700:200);entry.signature=signature}
   }

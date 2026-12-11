@@ -216,12 +216,10 @@ function frVehicleClass(t=state.trip){return Number(document.getElementById('fr-
 function frQuoteKey(t){return quoteKey(t)+'|'+JSON.stringify(t.stops.map(s=>s.date||''))}
 function frCurrent(t=state.trip){return t&&t.routeCache?.signature===routeSignature(t)?frRouteQuotes.get(frQuoteKey(t))||null:null}
 async function frRefreshEstimate(t,records,vehicleClass){
- if(!frHasRoute(t)||t.routeCache?.signature!==routeSignature(t))return;
  const key=frQuoteKey(t),actor=account.user?.id;frSelectedClasses.set(t.id,vehicleClass);
  await frLoadCatalog();
  if(state.trip?.id!==t.id||account.user?.id!==actor||frQuoteKey(state.trip)!==key||state.trip.routeCache?.signature!==routeSignature(state.trip))return;
- const tables=[...frCatalog.tables.values()],matches=frRouteEstimates(t,records,tables,frCatalog.stations,vehicleClass),candidates=frStationCandidates(t,records,tables,frCatalog.stations,vehicleClass,matches);
- frRouteQuotes.set(key,{matches,candidates,vehicleClass,loaded:[...frCatalog.tables.keys()],errors:[...frCatalog.errors],stationCount:frCatalog.stations.length});
+ if(typeof frCalculateOfficial==='function'){frCalculateOfficial(state.trip,null,vehicleClass);frDrawOfficialMarkers(state.map,state.trip);frUpdateLiveSummary(state.trip)}
 }
 function frTollRecordDetails(record,t=state.trip){
  const q=frCurrent(t);if(!record||!q)return null;
@@ -230,8 +228,8 @@ function frTollRecordDetails(record,t=state.trip){
  return {...match,isExit:match.exitId===record.osm_id};
 }
 function frTollSummaryHTML(t){
- const eligible=frHasRoute(t),q=frCurrent(t),sum=q?.matches.reduce((n,m)=>n+Math.round(m.price*100),0)/100;
- return '<section class="fr-tariff-summary"><strong>Tarifas de Francia · APRR / AREA</strong><p class="small muted">APRR/AREA, no cobertura nacional. No sumar al total OSM: pueden solaparse.</p><label class="field">Clase francesa del vehículo<select id="fr-toll-class">'+[[1,'1 · Turismo'],[2,'2 · Intermedio'],[3,'3 · Pesado 2 ejes'],[4,'4 · Pesado 3+ ejes'],[5,'5 · Moto']].map(([v,n])=>'<option value="'+v+'" '+((frSelectedClasses.get(t.id)||q?.vehicleClass||1)===v?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+(q?'<p><strong>'+(q.matches.length?priceText(sum,'EUR')+' · '+q.matches.length+' trayectos identificados':'Sin parejas identificadas')+'</strong></p><p class="small muted">Subtotal parcial, no es el coste total del viaje. '+esc(q.loaded.join(' / ')||'Sin catálogos descargados')+'.</p>'+q.matches.map(m=>'<div class="fr-tariff-row">'+esc(m.from+' → '+m.to)+' <strong>'+esc(priceText(m.price,'EUR'))+'</strong><small>'+esc(m.source.id+' · tarifa desde '+m.source.validFrom)+'</small></div>').join('')+(q.candidates?.length?'<p class="small muted">Posibles parejas según la geometría (sin confirmar cabinas; no incluidas en el subtotal):</p>'+q.candidates.map(m=>'<div class="fr-tariff-row">'+esc(m.from+' → '+m.to)+' <strong>'+esc(priceText(m.price,'EUR'))+'</strong><small>Estimación provisional · '+esc(m.source.id)+'</small></div>').join(''):'')+'<p class="small muted">'+(q.stationCount||0)+' estaciones cargadas.</p>'+(q.errors.length?'<p class="small muted">'+esc(q.errors.join(' · '))+'</p>':''):'')+(eligible?'<button type="button" class="btn" data-act="fr-tariff-calculate">Calcular tarifas francesas</button>':'<p class="small muted">No hay tramo francés de pago identificado. Si faltan países en los datos ORS, actualiza travel-api y recalcula Carreteras.</p>')+'<button type="button" class="btn" data-act="fr-tariff-lookup">Catálogo y búsqueda manual</button></section>';
+ const q=typeof frCurrentOfficial==='function'?frCurrentOfficial(t):null;
+ return '<section class="fr-tariff-summary"><strong>Tarifas de Francia · estaciones oficiales</strong><p class="small muted">Se calculan automáticamente con los CSV locales APRR/AREA. Los importes son estimaciones parciales por pareja, no por cabina.</p><label class="field">Clase francesa del vehículo<select id="fr-toll-class" data-fr-class>'+[[1,'1 · Turismo'],[2,'2 · Intermedio'],[3,'3 · Pesado 2 ejes'],[4,'4 · Pesado 3+ ejes'],[5,'5 · Moto']].map(([v,n])=>'<option value="'+v+'" '+((frSelectedClasses.get(t.id)||q?.vehicleClass||1)===v?'selected':'')+'>'+n+'</option>').join('')+'</select></label><div data-fr-live-summary>'+(typeof frTollRouteSummary==='function'?frTollRouteSummary(q):'Cargando catálogo…')+'</div><button type="button" class="btn" data-act="fr-tariff-lookup">Catálogo y búsqueda manual</button></section>';
 }
 function frRecognizedExit(table,name,stations){
  if(table.source.id==='AREA')return true;

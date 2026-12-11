@@ -756,3 +756,5 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 .vignette-summary{border-left:3px solid #b77916;padding-left:8px;margin:6px 0}.vignette-summary p{margin:4px 0}
 
 .fr-tariff-summary{border-top:1px solid var(--line);margin-top:7px;padding-top:7px}.fr-tariff-summary p{margin:4px 0}.fr-tariff-row{display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between;font-size:.8rem;margin:5px 0}.fr-tariff-row small{flex-basis:100%;color:var(--muted)}
+
+.fr-official-popup .fr-route-price{font-weight:800;font-size:1.04rem;color:var(--text);margin:.35rem 0}.fr-official-popup>small{display:block;margin:.2rem 0 .45rem}.fr-official-marker{background:none!important;border:none!important}

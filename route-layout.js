@@ -231,6 +231,7 @@ function setupRouteWorkspace(){
       if(show&&!all&&layer.getLatLngs)points.push(...layer.getLatLngs());
     }
     if(typeof tollMapMarkers!=='undefined')for(const marker of tollMapMarkers){const to=state.trip.stops.find(s=>s.id===marker._ttTollToId);visible(marker,all||!!to&&workspaceMatches(shown(to).date,day))}
+    if(typeof frDrawOfficialMarkers==='function')frDrawOfficialMarkers(map,state.trip);
     // Keep confirmed incoming legs for the selected arrival day. Never invent or request geometry.
     if(!all&&day!=='none'&&typeof savedRouteLeg==='function'&&typeof L!=='undefined'){
       const t=state.trip;

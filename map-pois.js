@@ -175,7 +175,7 @@ function loadPoiMetadata(){
 function detachPoiLayer(){
  poiState.sequence++;
  const map=poiState.map,layer=poiState.layer;
- if(map&&poiState.zoomHandler)map.off('zoomend',poiState.zoomHandler);
+ if(map&&poiState.zoomHandler)map.off('zoomend moveend',poiState.zoomHandler);
  if(map&&layer)try{if(map.hasLayer(layer))map.removeLayer(layer)}catch{}
  poiState.map=null;poiState.layer=null;poiState.zoomHandler=null;
 }
@@ -199,6 +199,7 @@ function vectorPoiPopup(map,event){
 }
 async function syncPoiLayer(){
  const map=state.map,trip=state.trip?.id;
+ if(typeof frDrawOfficialMarkers==='function'&&map===frOfficialState.map)frDrawOfficialMarkers(map,state.trip);
  if(!poiState.selected.size){detachPoiLayer();poiStatus('Capas desactivadas.');return}
  if(!map||!map._container?.isConnected){poiStatus('Capas seleccionadas. Cargando mapa…');return}
  if(poiState.map===map&&poiState.layer){poiState.layer.redraw();poiStatus(describePoiZoom(map));return}
@@ -209,7 +210,7 @@ async function syncPoiLayer(){
   const [,config]=await Promise.all([loadPoiPlugin(),loadPoiMetadata()]);
   if(sequence!==poiState.sequence||state.map!==map||state.trip?.id!==trip||!poiState.selected.size||!map._container?.isConnected)return;
   const styles=Object.fromEntries(config.layers.map(id=>[id,[]]));
-  for(const id of ['poi','place','mountain_peak'])styles[id]=(p,zoom)=>poiStyle(id,p,zoom,poiState.selected,map.getZoom());
+  for(const id of ['poi','place','mountain_peak'])styles[id]=(p,zoom)=>poiCategoryFor(id,p)==='tolls'&&typeof frHideVectorTolls==='function'&&frHideVectorTolls(map)?[]:poiStyle(id,p,zoom,poiState.selected,map.getZoom());
   // One grid and one tile dataset for all selected categories, not a separate query for each filter.
   const layer=L.vectorGrid.protobuf(config.url,{
    vectorTileLayerStyles:styles,rendererFactory:L.svg.tile,interactive:true,bubblingMouseEvents:false,
@@ -223,9 +224,9 @@ async function syncPoiLayer(){
   layer.on('tileerror',()=>{hadError=true;poiStatus('No se pudo cargar alguna tesela. Comprueba la conexión o el bloqueador del navegador.')});
   layer.on('load',()=>{if(!hadError)poiStatus(describePoiZoom(map))});
   poiState.map=map;poiState.layer=layer;
-  let lastOverzoom=Math.max(0,Math.round(map.getZoom())-config.maxNativeZoom);
-  poiState.zoomHandler=()=>{const overzoom=Math.max(0,Math.round(map.getZoom())-config.maxNativeZoom);if(overzoom!==lastOverzoom){lastOverzoom=overzoom;layer.redraw()}poiStatus(describePoiZoom(map))};
-  map.on('zoomend',poiState.zoomHandler);
+  let lastOverzoom=Math.max(0,Math.round(map.getZoom())-config.maxNativeZoom),lastFrench=typeof frHideVectorTolls==='function'&&frHideVectorTolls(map);
+  poiState.zoomHandler=()=>{const overzoom=Math.max(0,Math.round(map.getZoom())-config.maxNativeZoom),french=typeof frHideVectorTolls==='function'&&frHideVectorTolls(map);if(overzoom!==lastOverzoom||french!==lastFrench){lastOverzoom=overzoom;lastFrench=french;layer.redraw()}poiStatus(describePoiZoom(map))};
+  map.on('zoomend moveend',poiState.zoomHandler);
   layer.addTo(map);
   poiStatus(describePoiZoom(map));
  }catch(error){if(sequence===poiState.sequence)poiStatus(error?.message||'No se pudieron cargar las capas.')}
@@ -248,7 +249,7 @@ function setupPoiFilters(){
  const clear=routeWorkspaceButton('Ocultar todo','poi-clear');
  clear.onclick=()=>{poiState.selected.clear();for(const input of grid.querySelectorAll('input'))input.checked=false;updateCount();syncPoiLayer()};
  const status=document.createElement('p');status.className='small muted';status.setAttribute('aria-live','polite');poiState.status=status;
- const hint=document.createElement('p');hint.className='small muted';hint.textContent='Los peajes del mapa están activados por defecto. Los de tu ruta aparecen destacados; acerca el mapa para ver otros puntos cartografiados.';
+ const hint=document.createElement('p');hint.className='small muted';hint.textContent='Francia: estaciones oficiales 2025, sin duplicados OSM. Las de tu ruta se destacan; acerca el mapa para ver el resto.';
  const attribution=document.createElement('a');attribution.href='https://www.openstreetmap.org/copyright';attribution.target='_blank';attribution.rel='noopener noreferrer';attribution.textContent='OpenFreeMap · © OpenMapTiles · OpenStreetMap';
  const buttons=document.createElement('div');buttons.className='row wrap';buttons.append(clear);
  updateCount();status.textContent=describePoiZoom(state.map);
@@ -256,6 +257,6 @@ function setupPoiFilters(){
  details.addEventListener('toggle',()=>{if(details.open)for(const other of tools.querySelectorAll('details'))if(other!==details)other.open=false});
 }
 const renderBeforePoi=render;
-render=function(){detachPoiLayer();const result=renderBeforePoi();if(state.trip&&state.tab==='ruta')setupPoiFilters();return result};
+render=function(){detachPoiLayer();if(typeof frDetachOfficialMap==='function')frDetachOfficialMap();const result=renderBeforePoi();if(state.trip&&state.tab==='ruta')setupPoiFilters();return result};
 const initBeforePoi=initMap;
 initMap=async function(){const element=$('#map');await initBeforePoi();if(element?.isConnected&&state.map?._container===element&&poiState.selected.size)await syncPoiLayer()};

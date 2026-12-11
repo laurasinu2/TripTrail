@@ -4,7 +4,7 @@ on:
     branches: [feature/peajes-francia]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -13,3 +13,14 @@ jobs:
       - run: node tests/fr-tariffs.cjs
       - run: node tools/package-pages.mjs
       - run: node tests/fr-tariffs-snapshots.cjs
+
+      - name: Save verified original CSV files to experimental branch
+        if: github.ref == 'refs/heads/feature/peajes-francia'
+        run: |
+          cp dist/data/fr-tariffs/aprr-2026-02.csv dist/data/fr-tariffs/area-2026-02.csv dist/data/fr-tariffs/stations-2025.csv data/fr-tariffs/
+          git add -- data/fr-tariffs/aprr-2026-02.csv data/fr-tariffs/area-2026-02.csv data/fr-tariffs/stations-2025.csv
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Store SHA-256 verified French tariff snapshots"
+          git push origin HEAD:refs/heads/feature/peajes-francia

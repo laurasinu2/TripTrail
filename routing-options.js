@@ -270,7 +270,7 @@ handleAction=async function(d){
  if(!['apply-toll-options','price-tolls','free-route','route-alternatives','travel-usage','fr-tariff-lookup','fr-tariff-calculate'].includes(d.act))return actionWithoutTravel(d);
  return accountTask($(`[data-act="${d.act}"]`),async()=>{
   if(d.act==='fr-tariff-lookup')return openFrenchTariffCatalog();
-  if(d.act==='fr-tariff-calculate'){const t=state.trip;await frRefreshEstimate(t,currentQuote(t)?.records||[],frVehicleClass(t));if(state.trip?.id===t.id)render();return}
+  if(d.act==='fr-tariff-calculate'){const t=state.trip;if(t.routeCache?.signature!==routeSignature(t))throw new Error('Recalcula Carreteras primero.');await frRefreshEstimate(t,currentQuote(t)?.records||[],frVehicleClass(t));if(state.trip?.id===t.id)render();return}
   if(d.act==='travel-usage')return showTravelUsage();
   if(d.act==='price-tolls')return requestTollPrices();
   if(d.act==='route-alternatives')return openRouteAlternatives();

@@ -1,0 +1,30 @@
+{
+  "edition": "2026-02 / 2025",
+  "sources": [
+    {
+      "id": "APRR",
+      "file": "aprr-2026-02.csv",
+      "url": "https://www.data.gouv.fr/api/1/datasets/r/2543d981-1233-4139-b34c-7d6cfd5007b0",
+      "sha256": "29557dd814525a36313c5794b8cdc2a60ac3b894f3929912553a81d74054a4fe",
+      "rows": 21505,
+      "bytes": 1239310
+    },
+    {
+      "id": "AREA",
+      "file": "area-2026-02.csv",
+      "url": "https://www.data.gouv.fr/api/1/datasets/r/fd2a8c36-c9a3-4015-b259-389ae1db804d",
+      "sha256": "d7f9b0b834ca32ffde0129b003e1a8082d5b5d6c93d2f0722a9b0a7868699f3b",
+      "rows": 955,
+      "bytes": 64603
+    },
+    {
+      "id": "stations",
+      "file": "stations-2025.csv",
+      "url": "https://www.data.gouv.fr/api/1/datasets/r/1fe9691f-dfd6-4ffb-89f2-5fbf42d47530",
+      "sha256": "e70ebf3d57c550eb8e0b9583aba697273b6089d72bdfd2515a595248e18937ec",
+      "rows": 1266,
+      "bytes": 120560
+    }
+  ],
+  "attribution": "Tariffs APRR/AREA: Pierlou Ramade, Licence Ouverte 2.0. Station data: Ministère de la Transition écologique, ODC-BY, 2025."
+}

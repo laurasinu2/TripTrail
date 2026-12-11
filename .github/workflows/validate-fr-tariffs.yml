@@ -1,0 +1,15 @@
+name: Validate French tariff snapshots
+on:
+  push:
+    branches: [feature/peajes-francia]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: node tests/fr-tariffs.cjs
+      - run: node tools/package-pages.mjs
+      - run: node tests/fr-tariffs-snapshots.cjs

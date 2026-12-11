@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const src=fs.readFileSync('fr-tariffs.js','utf8');
 const distance=(a,b)=>Math.hypot((a[0]-b[0])*100000,(a[1]-b[1])*100000);
-const h=new Function('tollDistanceM','tollValidCoord','routeProfile',src+';return {frCSV,frParseTariffs,frParseStations,frLambert93,frCatalogLookup,frRouteEstimates,frStationCandidates,FR_TARIFF_SOURCES}')(distance,p=>p.every(Number.isFinite),()=> 'driving-car');
+const h=new Function('tollDistanceM','tollValidCoord','routeProfile',src+';return {frCSV,frParseTariffs,frParseStations,frLambert93,frCatalogLookup,frRouteEstimates,frStationCandidates,frManualExits,FR_TARIFF_SOURCES}')(distance,p=>p.every(Number.isFinite),()=> 'driving-car');
 const source=h.FR_TARIFF_SOURCES[0],csv='gare_entree;gare_sortie;distance_tarifaire_km;tarif_classe_1;tarif_classe_2;tarif_classe_3;tarif_classe_4;tarif_classe_5\n"ALPHA";BÊTA;10;12,50;20;30;40;5\nBÊTA;ALPHA;10;13;21;31;41;6';
 const table=h.frParseTariffs(csv,source);
 assert.equal(h.frCatalogLookup([table],'Alpha','Bêta',1,'2026-12-20',10).price,12.5);
@@ -32,3 +32,19 @@ assert.equal(h.frStationCandidates(t,[],[table],[{name:'ALPHA',coord:[2,46.01]},
 assert.ok(fs.readFileSync('tools/package-pages.mjs','utf8').includes("'fr-tariffs.js'"));
 assert.ok(fs.readFileSync('sw.js','utf8').includes("key.startsWith('triptrail-v')"));
 console.log('PASS: independent geometric candidates, no double count, packaging and cache retention');
+
+const areaCSV='id_gare_entree,libelle_gare_entree,id_gare_sortie,libelle_gare_sortie,distance_tarifaire_km,tarif_classe_1,tarif_classe_2,tarif_classe_3,tarif_classe_4,tarif_classe_5\n3007,AIGUEBELETTE,3010,AIX NORD,24.0,3.5,5.5,7.6,10.2,1.6\n3007,AIGUEBELETTE,3009,AIX SUD,17.0,2.9,4.4,6.3,8.3,1.2';
+const area=h.frParseTariffs(areaCSV,h.FR_TARIFF_SOURCES[1]);
+assert.equal(area.rowCount,2);assert.equal(h.frCatalogLookup([area],'Aiguebelette','Aix Nord',1,'2026-12-20').price,3.5);
+assert.equal(h.frCatalogLookup([area],'Aiguebelette','Aix Nord',4,'2026-12-20').price,10.2);
+assert.throws(()=>h.frParseTariffs(areaCSV,source));
+assert.equal(h.frManualExits(area,'AIGUEBELETTE',[]).length,2);
+const aprrReal='gare_entree,gare_sortie,distance_tarifaire_km,tarif_classe_1,tarif_classe_2,tarif_classe_3,tarif_classe_4,tarif_classe_5\nALLAINES,AMBERIEU,462.61,58.2,89.1,143.0,190.7,32.8\nAUXERRE,SUD VEIGNE,358.82,49.3,76.1,124.3,158.1,26.7';
+const aprr=h.frParseTariffs(aprrReal,source);
+assert.equal(h.frCatalogLookup([aprr],'Allaines','Amberieu',1,'2026-12-20').price,58.2);
+assert.equal(h.frManualExits(aprr,'ALLAINES',[{name:'AMBERIEU'}]).length,1);
+assert.equal(h.frManualExits(aprr,'AUXERRE',[]).length,0);
+const actualStation='dateReferentiel;route;pr;depPr;concessionPr;abs;cumul;x;y;z;cote;nomGare;typeGare;typeGare_lib;nbVoies\r\n01/01/2025;01A903905CD;1;1;C;570;570;874230,62;6595951,2;0;D;Beaupont;Ech;Echangeur;2\r\n01/01/2025;01A904005CD;1;1;C;720;720;915807,71;6561210,95;0;D;Bellegarde Sortie;Ech;Echangeur;2';
+const ss=h.frParseStations(actualStation);assert.equal(ss.length,2);assert.equal(ss[1].name,'BELLEGARDE');assert.ok(Math.abs(ss[1].coord[0]-5.79496)<.0001);assert.ok(Math.abs(ss[1].coord[1]-46.11632)<.0001);
+assert.equal(h.frStationCandidates({...t,routeCache:{legs:[{...leg,countryRanges:[]}]}},[],[table],catalogStations,1).length,1);
+console.log('PASS: actual supplied AREA, APRR, station rows and ambiguous exit filtering');

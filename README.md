@@ -221,3 +221,8 @@ Aplicar `supabase/add-shared-packing.sql` antes de usar la versión. Un catálog
 ### Enlaces de paradas y propuestas (v50)
 
 Tres campos opcionales: `placeUrl`, `ticketsUrl`, `activityUrl`. Se guardan en el JSON de paradas y propuestas, se mantienen al elegir una ubicación en el mapa y al aprobar la propuesta. Visibles en las tarjetas, itinerario, detalles de propuestas, mapa y navegación; solo se muestran enlaces rellenados y válidos. Se aceptan URL HTTP/HTTPS, sin credenciales ni caracteres de control; se abren en otra pestaña con noopener noreferrer. No se consultan ni descargan las páginas enlazadas. Sin cambios SQL.
+
+
+### Interfaz compacta (v51)
+
+Los enlaces de lugar, entradas y actividad se muestran únicamente como iconos SVG con etiqueta accesible y tooltip. Comparten la fila de acciones en las tarjetas de ruta y propuestas. Se reducen márgenes, rellenos y espacios del resumen, navegación, tarjetas, mapa, equipaje y formularios, conservando el tamaño de los títulos de contenedores y áreas táctiles de 44px para las acciones principales en dispositivos táctiles. Sin cambios de datos ni SQL.

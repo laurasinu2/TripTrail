@@ -611,3 +611,101 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 .stop-external-link:hover{text-decoration:underline}
 .stop-external-link:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .leaflet-popup-content .stop-external-links{gap:4px}
+
+
+/* Compact density: less dead space, preserve readable text and touch targets. */
+:root{--radius:15px;--radius-sm:10px}
+.app-shell:not(.map-expanded){padding-top:10px}
+.topbar{gap:7px;margin-bottom:8px}.brand{gap:7px}.logo{width:42px;height:42px}
+.top-actions,.row,.inline{gap:7px}
+.car-toolbar{margin-bottom:8px;gap:6px}
+.tabs{padding:4px;gap:3px;margin-bottom:10px;border-radius:12px}
+.tab-btn{padding:8px 11px}
+.hero{gap:10px;margin-bottom:10px}
+.trip-hero{min-height:0;padding:14px;justify-content:flex-start}
+.trip-hero h1{font-size:clamp(1.7rem,3vw,2.7rem);line-height:1.05;margin:5px 0 8px}
+.metrics{gap:6px;margin-top:10px}
+.metric{padding:8px;border-radius:10px}
+.metric strong{font-size:1.1rem}
+.progress-card,.card-pad{padding:12px}
+.stat-grid{gap:6px}.stat-box{padding:8px;border-radius:10px}
+.progress{margin:9px 0;height:9px}
+.grid-2,.grid-3{gap:9px}
+.section-title{gap:7px;margin-bottom:9px}
+.section-title p{margin:3px 0 0;font-size:.84rem;line-height:1.4}
+.list{gap:6px}.item{padding:9px;border-radius:11px}
+.trip-card{min-height:150px;padding:12px}.trip-card .go{margin-top:8px}
+.timeline-event{padding-bottom:10px}
+.stop-item{grid-template-columns:30px minmax(0,1fr);gap:4px 8px}
+.stop-item>.item-actions{grid-column:2;justify-content:flex-start}
+.stop-num{width:28px;height:28px;border-radius:8px;font-size:.85rem}
+.stop-item h4{margin:0 0 3px}
+.stop-meta{gap:3px 6px;font-size:.78rem;line-height:1.35}
+.stop-connector{min-height:27px;margin:-3px 0}
+.stop-connector button{min-width:28px;min-height:28px;padding:0;line-height:1}
+.route-workspace-stops{padding:8px}
+.route-workspace-stops .stop-item{grid-template-columns:28px minmax(0,1fr);gap:4px 7px;padding:8px}
+.route-workspace-stops .stop-item .stop-num{width:27px;height:27px}
+.route-workspace-stops .stop-item>div:nth-child(2)>h4{line-height:1.25}
+.route-workspace-stops .stop-item>div:nth-child(2)>.small{margin:2px 0;line-height:1.35}
+.route-workspace-stops .stop-meta{gap:3px 6px;line-height:1.35}
+.route-workspace-stops .stop-item>.item-actions{gap:4px}
+.route-workspace-stops .stop-meta .pill{padding:2px 5px}
+.workspace-daybar{margin-bottom:6px}
+.workspace-info .topbar{margin-bottom:6px}
+.workspace-info .trip-hero .metric{padding:6px}
+.workspace-info .card-pad{padding:9px}
+.workspace-point-menu{gap:4px;padding:0}
+.workspace-point-menu>.small{margin-bottom:0}
+.workspace-point-menu .external-nav-links{margin:2px 0;gap:4px}
+.workspace-point-menu .external-nav-links .btn{flex:1 1 auto;padding:5px 7px}
+.leaflet-popup-content{margin:10px 14px}
+.suggestion-item,.route-workspace-stops .suggestion-item{grid-template-columns:minmax(0,1fr);gap:5px;padding:8px}
+.suggestion-content,.route-workspace-stops .suggestion-content{grid-template-columns:28px minmax(0,1fr);gap:6px}
+.suggestion-votes{gap:4px;margin-top:4px}
+.suggestion-details{padding:6px 8px;margin-top:5px}
+.suggestion-actions,.route-workspace-stops .suggestion-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px;padding-left:34px}
+.suggestion-actions .suggestion-action{width:32px;min-height:30px;padding:4px;font-size:17px}
+.suggestion-car-choices{margin-top:4px;gap:3px}
+.stop-external-links{gap:4px;margin:4px 0}
+.stop-external-link{width:30px;height:30px;min-height:30px;padding:0;justify-content:center;flex:none;border-radius:7px}
+.stop-external-link:hover{background:var(--surface-2);text-decoration:none}
+.item-actions>.stop-external-links,.suggestion-actions>.stop-external-links{display:contents}
+.item-actions>.mini-btn,.item-actions>details>.mini-btn{min-width:30px;min-height:30px;padding:4px 6px;line-height:1.1;display:inline-flex;align-items:center;justify-content:center}
+.stop-packing-list{margin-top:5px}.stop-packing-list ul{margin-top:3px;gap:2px}
+.packing-container .packing-group-heading{padding:8px 10px;gap:6px}
+.packing-container>.list{padding:0 10px 5px;gap:0}
+.packing-container-icon{width:30px;height:30px}
+.packing-container-heading{gap:7px}
+.packing-row{gap:5px;min-height:36px}
+.packing-row label{gap:7px;min-height:36px}
+.packing-row input{width:18px;height:18px}
+.packing-associations:empty{display:none}
+.packing-scope{margin:1px 2px;padding:1px 5px}
+.modal-head{padding:9px 12px 7px}
+.modal-body{padding:9px 12px;line-height:1.4}
+.modal-actions{padding:7px 12px}
+.field{margin-bottom:7px;gap:3px}
+.form-grid{gap:7px;margin-bottom:7px}
+.divider{margin:8px 0}
+.stop-link-fields{padding:8px;margin:8px 0}
+.stop-link-fields .field{margin-bottom:6px}
+@media(min-width:901px){
+ .app-shell:not(.map-expanded){padding-left:12px;padding-right:12px;padding-bottom:72px}
+ .map-expanded .workspace-floating{top:8px}
+ .map-expanded .route-workspace-stops{border-radius:12px}
+ .map-expanded .workspace-info .trip-hero h1{font-size:1.65rem}
+}
+@media(max-width:580px){
+ .app-shell:not(.map-expanded){padding-left:8px;padding-right:8px}
+ .trip-hero h1{font-size:1.85rem}
+ .route-workspace-stops .stop-item{padding:7px}
+ .metrics{gap:5px}
+ .top-actions .btn{padding:7px 9px}
+}
+@media(pointer:coarse){
+ .stop-external-link,.item-actions>.mini-btn,.item-actions>details>.mini-btn,.suggestion-actions .suggestion-action{width:auto;min-width:44px;min-height:44px;height:44px}
+ .stop-connector button{min-width:44px;min-height:44px}
+ .packing-row,.packing-row label{min-height:44px}
+ .top-actions .btn,.tab-btn{min-height:44px}
+}

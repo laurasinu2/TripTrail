@@ -10,7 +10,7 @@ for(const bad of ['javascript:alert(1)','data:text/html,test','file:///a','//exa
 assert.equal(h.stopLinksHTML({}),'');
 assert.equal(h.stopLinksHTML({placeUrl:'javascript:alert(1)'}),'');
 const html=h.stopLinksHTML({placeUrl:'https://example.org/?a=1&b=2',ticketsUrl:'https://example.org/tickets',activityUrl:'https://example.org/activity'});
-assert.equal((html.match(/<a /g)||[]).length,3);assert.ok(html.includes('a=1&amp;b=2'));assert.ok(html.includes('rel="noopener noreferrer"'));
+assert.equal((html.match(/<a /g)||[]).length,3);assert.ok(html.includes('a=1&amp;b=2'));assert.ok(html.includes('rel="noopener noreferrer"'));assert.equal((html.match(/<svg /g)||[]).length,3);assert.ok(html.includes('aria-label="Enlace del lugar"'));assert.ok(!html.includes('>Ver lugar<'));assert.ok(!html.includes('↗'));
 values['s-place-url']='https://example.org';assert.equal(h.collectStopLinks().placeUrl,'https://example.org/');
 values['s-tickets-url']='not a url';assert.throws(()=>h.collectStopLinks());assert.equal(h.collectStopLinks(false).ticketsUrl,'not a url');
 assert.ok(h.stopLinkFields({activityUrl:'https://example.org/route'}).includes('value="https://example.org/route"'));

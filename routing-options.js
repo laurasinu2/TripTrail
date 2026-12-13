@@ -215,7 +215,7 @@ function tollMarkerPopup(point){
  if(point.onRoute!==false&&!record&&typeof currentQuote==='function'&&!currentQuote()&&!point.preview){
   const button=document.createElement('button');button.type='button';button.className='mini-btn';button.textContent='Consultar tarifas de la ruta';button.onclick=()=>accountTask(button,requestTollPrices);root.append(button);
  }
- const source=document.createElement('small');source.className='muted';source.textContent=record?'Tarifa estimada, no necesariamente un cargo independiente. Fuente: OpenStreetMap.':point.onRoute===false?'Fuente: OpenStreetMap / OpenFreeMap.':'Fuente: OpenRouteService / OpenStreetMap.';root.append(source);
+ const source=document.createElement('small');source.className='muted';source.textContent=record&&['tunnel','bridge'].includes(record.toll_type)?'Infraestructura de pago independiente. Precio disponible según datos OSM; no duplicar con otros cobros.':record?'Tarifa estimada, no necesariamente un cargo independiente. Fuente: OpenStreetMap.':point.onRoute===false?'Fuente: OpenStreetMap / OpenFreeMap.':'Fuente: OpenRouteService / OpenStreetMap.';root.append(source);
  return root;
 }
 function frPruneGenericMarkers(map,cache){

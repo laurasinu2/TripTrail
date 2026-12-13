@@ -7,7 +7,7 @@ function findTag(e,tag){if(e.tag===tag)return e;for(const child of e.children){c
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const tjs=fs.readFileSync('fr-tariffs.js','utf8'),mjs=fs.readFileSync('fr-pdf-tariffs.js','utf8')+fs.readFileSync('fr-stations-map.js','utf8'),rjs=fs.readFileSync('routing-options.js','utf8');
 const helper=rjs.slice(rjs.indexOf('function tollValidCoord('),rjs.indexOf('// ORS country IDs'));
-const h=new Function('document','priceText','routeSignature','const routeProfile=t=>t?.tollOptions?.profile||"driving-car";'+helper+tjs+mjs+';return {frGroupStations,frOfficialRoute,frParseTariffs,frParseStations,frIsFrenchTollPoint,frLegSpatialIndex,FR_TARIFF_SOURCES,frStationLayerItems,frHideVectorTolls,frOfficialPopup,frPDFLookup,frPDFStationReference,frBudgetForRoute,frFrenchPaidRanges,frSubtractRanges,frPDFIndex}')(fakeDocument(),(price,currency)=>price.toFixed(2)+' '+currency,()=> 'test');
+const h=new Function('document','priceText','routeSignature','const routeProfile=t=>t?.tollOptions?.profile||"driving-car";'+helper+tjs+mjs+';return {frGroupStations,frOfficialRoute,frParseTariffs,frParseStations,frIsFrenchTollPoint,frLegSpatialIndex,FR_TARIFF_SOURCES,frStationLayerItems,frHideVectorTolls,frOfficialPopup,frPDFLookup,frPDFStationReference,frBudgetForRoute,frFrenchPaidRanges,frSubtractRanges,frPDFIndex,frClipGeometry,frSegmentPieces,frDisplaySegments,frSegmentPopup}')(fakeDocument(),(price,currency)=>price.toFixed(2)+' '+currency,()=> 'test');
 const groups=h.frGroupStations([{name:'ALPHA',display:'Alpha Entrée',coord:[2,46]},{name:'ALPHA',display:'Alpha Sortie',coord:[2.0003,46]},{name:'BETA',display:'Beta',coord:[2.13,46]},{name:'FAR',display:'Far',coord:[3,47]}]);
 assert.equal(groups.length,3);assert.equal(groups[0].members.length,2);
 const csv='gare_entree,gare_sortie,distance_tarifaire_km,tarif_classe_1,tarif_classe_2,tarif_classe_3,tarif_classe_4,tarif_classe_5\nALPHA,BETA,10,12.5,20,30,40,6\nBETA,ALPHA,10,13,21,31,41,7';
@@ -23,7 +23,7 @@ assert.ok(h.frLegSpatialIndex(leg.geometry)([2.065,46]));assert.equal(h.frLegSpa
 const map={getBounds:()=>({pad:()=>({contains:()=>true}),getEast:()=>5,getWest:()=>1,getNorth:()=>48,getSouth:()=>44}),getZoom:()=>9,latLngToContainerPoint:p=>({x:(p[1]-2)*1000,y:p[0]*1000})};
 assert.equal(h.frStationLayerItems(map,groups,q,t,true).length,3);assert.equal(h.frStationLayerItems({...map,getZoom:()=>5},groups,q,t,true).length,2);assert.equal(h.frHideVectorTolls(map),true);
 assert.ok(fs.readFileSync('tools/package-pages.mjs','utf8').includes("'fr-stations-map.js'"));
-assert.ok(fs.readFileSync('sw.js','utf8').includes('fr-stations-map.js?v=64'));
+assert.ok(fs.readFileSync('sw.js','utf8').includes('fr-stations-map.js?v=65'));
 console.log('PASS: official station grouping, route proximity, automatic price class, non-French preservation, visibility and packaging');
 
 const future={stops:[{id:'a',date:'2027-07-01'},{id:'b',date:'2027-07-01'}]};
@@ -49,7 +49,7 @@ if(fs.existsSync(folder+'stations-2025.csv')){
 const unrelated={...q.candidates[0],entryId:'other-entry',exitId:'other-exit',fromName:'Unrelated A',toName:'Unrelated B',price:99};
 const full={...q,candidates:[...q.candidates,unrelated],total:111.5};
 const pa=h.frOfficialPopup(groups[0],[groups[0]],full,t,true),pb=h.frOfficialPopup(groups[1],[groups[1]],full,t,true),pf=h.frOfficialPopup(groups[2],[groups[2]],full,t,false);
-assert.ok(content(pa).includes('12.50 EUR'));
+assert.ok(!content(pa).includes('12.50 EUR'));
 assert.ok(content(pa).includes('Entrada'));
 assert.ok(content(pb).includes('Salida'));
 assert.ok(!content(pa).includes('Unrelated'));
@@ -59,7 +59,7 @@ assert.ok(!content(pf).includes('99.00 EUR'));
 const clustered=h.frOfficialPopup(groups[2],[groups[2],groups[0]],full,t,false),select=findTag(clustered,'select');
 assert.ok(select);assert.ok(!content(clustered).includes('12.50 EUR'));
 select.value=groups[0].id;select.listeners.change();
-assert.ok(content(clustered).includes('12.50 EUR'));assert.ok(!content(clustered).includes('99.00 EUR'));
+assert.ok(content(clustered).includes('Entrada hacia'));assert.ok(!content(clustered).includes('12.50 EUR'));assert.ok(!content(clustered).includes('99.00 EUR'));
 console.log('PASS: station-specific popups, no unrelated prices or trip subtotal, explicit grouped-station selection');
 
 const per={names:new Set(['LE PERTHUS']),coord:[2.88,42.46]},vienne={names:new Set(['VIENNE']),coord:[4.87,45.52]};
@@ -78,3 +78,20 @@ assert.equal(h.frBudgetForRoute([{...leg,countryRanges:[]}],[],1,[]).unknown,tru
 assert.equal(h.frPDFStationReference({names:new Set(['MONTESSON BPV SENS 1'])},1).price,10.8);
 assert.ok(h.frPDFIndex.length>200);
 console.log('PASS: selected PDF tariffs, unsupported classes, reference dates, France-only remaining distance and non-overlapping budget');
+
+const routeQ={...q,cache:{legs:[leg]}},segments=h.frDisplaySegments(routeQ,t);
+assert.equal(segments.length,1);assert.equal(segments[0].kind,'pair');
+assert.equal(segments[0].pieces[0].coords.length,3);
+assert.ok(content(h.frSegmentPopup(segments[0],routeQ)).includes('12.50 EUR'));
+assert.ok(content(h.frSegmentPopup(segments[0],routeQ)).includes('Salida: Beta'));
+assert.equal(h.frDisplaySegments(routeQ,t,'2026-12-21').length,0);
+const missingQ={...routeQ,candidates:[],budget};
+const dashed=h.frDisplaySegments(missingQ,t);assert.equal(dashed[0].kind,'estimate');
+assert.ok(content(h.frSegmentPopup(dashed[0],missingQ)).includes('no es el precio de una cabina'));
+const clip=h.frClipGeometry([[2,46],[2.065,46],[2.13,46]],2,8);
+assert.equal(clip.length,3);assert.ok(clip[0][0]>2&&clip.at(-1)[0]<2.13);
+const nextLeg={...leg,legKey:'["b","c"]',geometry:[[2.13,46],[2.195,46],[2.26,46]]},twoDays={stops:[...t.stops,{id:'c',date:'2026-12-21'}]};
+const both=h.frSegmentPieces([leg,nextLeg],twoDays,2,18);
+assert.equal(both.length,2);assert.equal(h.frSegmentPieces([leg,nextLeg],twoDays,2,18,'2026-12-21').length,1);
+assert.equal(h.frIsFrenchTollPoint({position:1,legKey:leg.legKey,coord:[2.065,46],record:{toll_type:'tunnel'}},[leg]),false);
+console.log('PASS: selectable toll geometry, fractional boundaries, day filtering, station prices separated, special infrastructure preserved');

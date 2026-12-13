@@ -1,6 +1,6 @@
 // France: only real government station positions, equivalent to Gares-peage_RRNc_2025.shp.
 // The CSV's 1266 Lambert-93 coordinate pairs match all 1266 SHP geometries to 1 cm.
-const frOfficialState={map:null,groups:[],markers:new Map(),handler:null,tripId:null,override:null,load:null,revision:0,stationSource:null};
+const frOfficialState={map:null,groups:[],markers:new Map(),segments:[],segmentQuote:null,segmentDay:null,handler:null,tripId:null,override:null,load:null,revision:0,stationSource:null};
 const FR_STATION_ATTRIBUTION='Ministère de la Transition écologique · Gares de péage RRNc 2025 · ODC-BY';
 function frAliasKey(name){return frStationAlias(name).replace(/\bST\b/g,'SAINT').replace(/\bSTE\b/g,'SAINTE').replace(/\bBAR\b/g,'BARRIERE').replace(/\bECH\b/g,'ECHANGEUR')}
 function frGroupStations(stations){
@@ -148,6 +148,8 @@ function frCalculateOfficial(t,override=null,vehicleClass=frVehicleClass(t)){
  return q;
 }
 function frIsFrenchTollPoint(point,legs){
+ // Independent special charges must remain selectable at their real mapped location.
+ if(['tunnel','bridge'].includes(point.record?.toll_type))return false;
  // Do not replace outside-France route markers. At a border prefer the specific mapped country.
  if(point.record?.country_code==='FR')return true;
  const leg=legs.find(l=>l.legKey===point.legKey);
@@ -167,10 +169,106 @@ function frHideVectorTolls(map){
 function frTollRouteSummary(q){
  if(!q)return '<p class="small muted">Cargando estaciones y tarifas locales…</p>';
  const rows=q.candidates||[],total=q.total,b=q.budget;
+ const legend='<p class="small muted"><span class="fr-toll-legend-solid"></span> Tarifa por entrada/salida · <span class="fr-toll-legend-dashed"></span> Estimación por distancia. Pulsa las líneas del mapa.</p>';
  const budgetHTML=b?.available?'<div class="notice"><strong>Presupuesto orientativo Francia: '+esc(priceText(b.min,'EUR'))+' – '+esc(priceText(b.max,'EUR'))+'</strong><p class="small">'+esc(b.paidKm.toFixed(1))+' km de pago identificados · '+esc(b.remainingKm.toFixed(1))+' km sin tarifa asociada, estimados a '+esc(priceText(b.rate[0],'EUR'))+'–'+esc(priceText(b.rate[1],'EUR'))+'/km. '+(b.reference?'Incluye tarifas de referencia 2026. ':'')+(b.unknown?'Faltan datos de país en algún tramo. ':'')+'Orientación basada en APRR/AREA; no es una cotización ni un máximo garantizado. No incluye viñetas ni cargos fuera de Francia.</p></div>':b?.unknown?'<p class="small muted">Faltan rangos de país para estimar kilómetros franceses: recalcula Carreteras.</p>':'';
- return budgetHTML+'<p><strong>'+(total!==null?esc(priceText(total,'EUR'))+' · subtotal estimado':rows.length?'Tarifas de referencia o alternativas disponibles':'Sin parejas de tarifa identificadas en los catálogos')+'</strong></p>'+(q.referenceTotal!==null?'<p class="small muted">Referencia de febrero 2026 (fuera de vigencia): '+esc(priceText(q.referenceTotal,'EUR'))+'</p>':'')+'<p class="small muted">'+q.hits.length+' estaciones próximas al recorrido · '+q.stationCount+' puntos del fichero oficial. No es el total de Francia.</p>'+rows.map(m=>'<div class="fr-tariff-row">'+esc(m.fromName+' → '+m.toName)+' <strong>'+esc(priceText(m.price,'EUR'))+'</strong><small>'+esc(m.source.id+(m.page?' · PDF pág. '+m.page:'')+' · clase '+m.vehicleClass+(m.ambiguous?' · posible cobro alternativo, no sumado':m.referenceOnly?' · referencia febrero 2026, no vigente':' · estimación por recorrido'))+'</small></div>').join('')+(q.errors.length?'<p class="small muted">'+esc(q.errors.join(' · '))+'</p>':'');
+ return legend+budgetHTML+'<p><strong>'+(total!==null?esc(priceText(total,'EUR'))+' · subtotal estimado':rows.length?'Tarifas de referencia o alternativas disponibles':'Sin parejas de tarifa identificadas en los catálogos')+'</strong></p>'+(q.referenceTotal!==null?'<p class="small muted">Referencia de febrero 2026 (fuera de vigencia): '+esc(priceText(q.referenceTotal,'EUR'))+'</p>':'')+'<p class="small muted">'+q.hits.length+' estaciones próximas al recorrido · '+q.stationCount+' puntos del fichero oficial. No es el total de Francia.</p>'+rows.map(m=>'<div class="fr-tariff-row">'+esc(m.fromName+' → '+m.toName)+' <strong>'+esc(priceText(m.price,'EUR'))+'</strong><small>'+esc(m.source.id+(m.page?' · PDF pág. '+m.page:'')+' · clase '+m.vehicleClass+(m.ambiguous?' · posible cobro alternativo, no sumado':m.referenceOnly?' · referencia febrero 2026, no vigente':' · estimación por recorrido'))+'</small></div>').join('')+(q.errors.length?'<p class="small muted">'+esc(q.errors.join(' · '))+'</p>':'');
 }
-// A station popup is scoped to the selected physical station, never the trip subtotal.
+// Route-distance clipping: draw the actual driven geometry, never a straight line between stations.
+function frClipGeometry(geometry,start,end){
+ if(!geometry||geometry.length<2||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return [];
+ const out=[];let km=0;
+ for(let i=1;i<geometry.length;i++){
+  const a=geometry[i-1],b=geometry[i],length=tollDistanceM(a,b)/1000,next=km+length;
+  if(!Number.isFinite(length))return [];
+  if(length>0&&next>start&&km<end){
+   const f=Math.max(0,(start-km)/length),g=Math.min(1,(end-km)/length);
+   const p=[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],q=[a[0]+(b[0]-a[0])*g,a[1]+(b[1]-a[1])*g];
+   const last=out.at(-1);if(!last||last[0]!==p[0]||last[1]!==p[1])out.push(p);out.push(q);
+  }
+  km=next;if(km>=end)break;
+ }
+ return out;
+}
+function frSegmentPieces(legs,t,start,end,day='all'){
+ const pieces=[];let offset=0;
+ for(const [i,leg] of legs.entries()){
+  const geometry=leg.geometry;if(!geometry?.length)continue;
+  const length=frRouteKm(geometry)(geometry.length-1);if(!Number.isFinite(length))continue;
+  const d=frDateForLeg(t,leg,i),lo=Math.max(start,offset),hi=Math.min(end,offset+length);
+  if(hi>lo&&(day==='all'||!day||(day==='none'?!d.date:d.date===day))){
+   const coords=frClipGeometry(geometry,lo-offset,hi-offset);
+   if(coords.length>=2)pieces.push({coords,date:d.date,legKey:leg.legKey});
+  }
+  offset+=length;
+ }
+ return pieces;
+}
+function frDisplaySegments(q,t,day='all'){
+ const legs=q?.cache?(q.cache.legs||[q.cache]):[];
+ if(!legs.length)return [];
+ const result=[];
+ for(const m of q.candidates||[]){
+  if(m.ambiguous||!Number.isFinite(m.price)||m.exitKm<=m.entryKm)continue;
+  const pieces=frSegmentPieces(legs,t,m.entryKm,m.exitKm,day);
+  if(pieces.length)result.push({id:'pair:'+m.entryKm+':'+m.exitKm,kind:'pair',match:m,start:m.entryKm,end:m.exitKm,pieces});
+ }
+ // Uncovered paid kilometres are not a known entrance/exit tariff. Use a visibly different line.
+ for(const e of q.budget?.estimates||[]){
+  const pieces=frSegmentPieces(legs,t,e.start,e.end,day);
+  if(pieces.length)result.push({id:'estimate:'+e.start+':'+e.end,kind:'estimate',estimate:e,start:e.start,end:e.end,pieces});
+ }
+ return result;
+}
+function frSegmentPopup(segment,q){
+ const root=document.createElement('div');root.className='toll-popup toll-map-popup fr-segment-popup';
+ const add=(tag,txt,cls)=>{const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;root.append(e);return e};
+ if(segment.kind==='pair'){
+  const m=segment.match;
+  add('strong','Tramo de peaje');
+  add('p',priceText(m.price,'EUR'),'fr-route-price');
+  add('div','Entrada: '+m.fromName);
+  add('div','Salida: '+m.toName);
+  add('small',(segment.end-segment.start).toFixed(1)+' km · '+m.source.id+(m.page?' · PDF pág. '+m.page:'')+' · clase '+m.vehicleClass,'muted');
+  add('small','Importe de la pareja de estaciones, estimado para tu recorrido. En un sistema cerrado se paga una sola vez, al salir.','muted');
+  if(m.referenceOnly)add('small','Referencia 2026 fuera del periodo de validez.','muted');
+ }else{
+  const e=segment.estimate;
+  add('strong','Tramo de pago · estimación');
+  add('p',priceText(e.min,'EUR')+' – '+priceText(e.max,'EUR'),'fr-route-price');
+  add('div',e.km.toFixed(1)+' km sin tarifa de entrada/salida identificada.');
+  add('small','Estimación por distancia, no es el precio de una cabina ni una tarifa oficial. No sumar varias veces.','muted');
+ }
+ return root;
+}
+function frClearSegments(){
+ const map=frOfficialState.map;
+ if(map)for(const e of frOfficialState.segments)for(const layer of e.layers)if(map.hasLayer(layer))map.removeLayer(layer);
+ frOfficialState.segments=[];frOfficialState.segmentQuote=null;frOfficialState.segmentDay=null;
+}
+function frDrawSegments(map,q,t){
+ const day=typeof routeWorkspaceState!=='undefined'?routeWorkspaceState.day:'all';
+ if(frOfficialState.segmentQuote===q&&frOfficialState.segmentDay===day)return;
+ frClearSegments();frOfficialState.segmentQuote=q;frOfficialState.segmentDay=day;
+ if(!q||!map)return;
+ const pane=map.getPane('frPaidRoute')||map.createPane('frPaidRoute');pane.style.zIndex='450';
+ const baseStyle=s=>({pane:'frPaidRoute',color:s.kind==='pair'?'#d51f35':'#d51f35',weight:7,opacity:.94,dashArray:s.kind==='estimate'?'8 9':null,lineCap:'round',lineJoin:'round',bubblingMouseEvents:false,className:'fr-paid-route-line'});
+ for(const s of frDisplaySegments(q,t,day)){
+  const layers=[];
+  for(const piece of s.pieces){
+   const coords=piece.coords.map(([lon,lat])=>[lat,lon]),style=baseStyle(s);
+   // A wider transparent hit target makes tapping a thin line easy on mobile.
+   const hit=L.polyline(coords,{...style,weight:19,opacity:0,dashArray:null,interactive:true,className:'fr-paid-route-hit'}).addTo(map);
+   const line=L.polyline(coords,{...style,interactive:false}).addTo(map);
+   layers.push(hit,line);
+   hit.bindPopup(()=>frSegmentPopup(s,q),{maxWidth:320});
+   hit.on('mouseover popupopen',()=>line.setStyle({weight:10,opacity:1}));
+   hit.on('mouseout popupclose',()=>line.setStyle({weight:7,opacity:.94}));
+  }
+  frOfficialState.segments.push({segment:s,layers});
+ }
+}
+
+// Cabins are landmarks; the price is attached to the road segment.
 function frOfficialPopup(group,groups,q,t,active){
  const root=document.createElement('div');root.className='toll-popup toll-map-popup fr-official-popup';
  const add=(parent,tag,txt,cls)=>{const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;parent.append(e);return e};
@@ -188,18 +286,17 @@ function frOfficialPopup(group,groups,q,t,active){
   title.textContent=selected.display||selected.name;body.replaceChildren();
   const onRoute=q?!!q.hits?.some(h=>h.groupId===selected.id):active&&selected.id===group.id;
   add(body,'div',onRoute?'Estación oficial próxima a tu recorrido':'Estación oficial de peaje','small muted');
-  const own=(q?.candidates||[]).filter(p=>p.entryId===selected.id||p.exitId===selected.id);
-  for(const m of own){
-   const entry=m.entryId===selected.id,exit=m.exitId===selected.id;
-   add(body,'p',priceText(m.price,'EUR'),'fr-route-price');
-   add(body,'div',m.fromName+' → '+m.toName,'small');
-   add(body,'small',m.source.id+(m.page?' · PDF pág. '+m.page:'')+' · clase '+m.vehicleClass+(entry&&!exit?' · Entrada (tarifa del recorrido)':exit&&!entry?' · Salida (tarifa del recorrido)':' · Tarifa del recorrido'),'muted');
-   add(body,'small',(m.referenceOnly?'Referencia 2026, fuera de periodo. ':'')+(m.ambiguous?'Posible pareja alternativa; no sumada.':'Un único cobro por recorrido; no sumar entrada y salida.'),'muted');
-  }
+  const own=(q?.candidates||[]).filter(p=>!p.ambiguous&&(p.entryId===selected.id||p.exitId===selected.id));
   const fixed=typeof frPDFStationReference==='function'?frPDFStationReference(selected,q?.vehicleClass||1):null;
-  if(fixed&&!own.length){add(body,'p',priceText(fixed.price,'EUR'),'fr-route-price');add(body,'small',fixed.source.id+' · PDF pág. '+fixed.page+' · '+fixed.note+' (referencia; no sumada automáticamente).','muted')}
-  if(!own.length&&!fixed&&onRoute){const estimates=(q?.budget?.estimates||[]).filter(e=>e.stationIds.includes(selected.id));for(const e of estimates){add(body,'p',priceText(e.min,'EUR')+' – '+priceText(e.max,'EUR'),'fr-route-price');add(body,'small','Estimación de '+e.km.toFixed(1)+' km de vía de pago sin tarifa de pareja. No es el precio de esta cabina; no sumar este importe de nuevo.','muted')}}
-  if(!own.length&&!fixed&&!(onRoute&&q?.budget?.estimates?.some(e=>e.stationIds.includes(selected.id))))add(body,'p',!q?(t.routeCache?.signature===routeSignature(t)?'Cargando tarifas de esta estación…':'Calcula Carreteras para asociar tarifas.'):onRoute?'Sin tarifa asociada a esta estación en los catálogos disponibles.':'Esta estación no tiene una tarifa asociada a tu recorrido.','small muted');
+  if(fixed&&!own.length){
+   add(body,'p',priceText(fixed.price,'EUR'),'fr-route-price');
+   add(body,'small',fixed.source.id+' · PDF pág. '+fixed.page+' · '+fixed.note+' (referencia de cobro único; no sumada automáticamente).','muted');
+  }else if(own.length){
+   for(const p of own)add(body,'div',(p.entryId===selected.id?'Entrada hacia '+p.toName:'Salida desde '+p.fromName),'small');
+   add(body,'small','Pulsa el tramo rojo de la carretera para consultar su tarifa.','muted');
+  }else if(onRoute){
+   add(body,'small','Pulsa la línea roja de pago para ver la tarifa o la estimación disponible.','muted');
+  }
   add(body,'small',FR_STATION_ATTRIBUTION,'muted');
  }
  show(group);
@@ -239,6 +336,7 @@ function frStationLayerItems(map,groups,q,t,showBackground){
 function frDrawOfficialMarkers(map=frOfficialState.map,t=state.trip){
  if(!map||map!==frOfficialState.map||!map._container?.isConnected||state.trip?.id!==frOfficialState.tripId)return;
  const q=frOfficialState.override?frOfficialState.previewQuote:frCurrentOfficial(t);
+ frDrawSegments(map,q,t);
  const showBackground=typeof poiState==='undefined'||poiState.selected.has('tolls');
  const items=frStationLayerItems(map,frOfficialGroups(),q,t,showBackground),keep=new Set();
  for(const item of items){
@@ -260,6 +358,7 @@ function frDrawOfficialMarkers(map=frOfficialState.map,t=state.trip){
  for(const [id,entry] of frOfficialState.markers)if(!keep.has(id)&&!entry.marker.isPopupOpen()){if(map.hasLayer(entry.marker))map.removeLayer(entry.marker);frOfficialState.markers.delete(id)}
 }
 function frDetachOfficialMap(){
+ frClearSegments();
  const map=frOfficialState.map;
  if(map){if(frOfficialState.handler)map.off('moveend zoomend',frOfficialState.handler);for(const {marker} of frOfficialState.markers.values())if(map.hasLayer(marker))map.removeLayer(marker);if(map.attributionControl)map.attributionControl.removeAttribution(FR_STATION_ATTRIBUTION)}
  frOfficialState.map=null;frOfficialState.markers.clear();frOfficialState.handler=null;frOfficialState.override=null;frOfficialState.previewQuote=null;frOfficialState.revision++;

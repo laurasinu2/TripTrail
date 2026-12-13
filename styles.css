@@ -758,3 +758,5 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 .fr-tariff-summary{border-top:1px solid var(--line);margin-top:7px;padding-top:7px}.fr-tariff-summary p{margin:4px 0}.fr-tariff-row{display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between;font-size:.8rem;margin:5px 0}.fr-tariff-row small{flex-basis:100%;color:var(--muted)}
 
 .fr-official-popup .fr-route-price{font-weight:800;font-size:1.04rem;color:var(--text);margin:.35rem 0}.fr-official-popup>small{display:block;margin:.2rem 0 .45rem}.fr-official-marker{background:none!important;border:none!important}
+
+.fr-segment-popup .fr-route-price{font-size:1.35rem;font-weight:800;color:var(--text);margin:.35rem 0}.fr-segment-popup>small{display:block;margin:.35rem 0}.fr-paid-route-hit{cursor:pointer}.fr-toll-legend-solid,.fr-toll-legend-dashed{display:inline-block;width:20px;vertical-align:middle;border-top:3px solid #d51f35;margin-right:3px}.fr-toll-legend-dashed{border-top-style:dashed}

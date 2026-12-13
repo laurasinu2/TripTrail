@@ -143,7 +143,8 @@ function frCurrentOfficial(t=state.trip){
 function frCalculateOfficial(t,override=null,vehicleClass=frVehicleClass(t)){
  const valid=t.routeCache?.signature===routeSignature(t),cache=override||(valid?t.routeCache:null),legs=cache?(cache.legs||[cache]):[];
  const groups=frOfficialGroups(),tables=[...frCatalog.tables.values()];
- const q={...frOfficialRoute(t,legs,groups,tables,vehicleClass),official:true,cache,vehicleClass};
+ let q={...frOfficialRoute(t,legs,groups,tables,vehicleClass),official:true,cache,vehicleClass};
+ if(typeof ttTollAugment==='function')q=ttTollAugment(q,t,legs);
  if(!override&&valid)frRouteQuotes.set(frQuoteKey(t),q);
  return q;
 }
@@ -213,7 +214,7 @@ function frDisplaySegments(q,t,day='all'){
   if(pieces.length)result.push({id:'pair:'+m.entryKm+':'+m.exitKm,kind:'pair',match:m,start:m.entryKm,end:m.exitKm,pieces});
  }
  // Uncovered paid kilometres are not a known entrance/exit tariff. Use a visibly different line.
- for(const e of q.budget?.estimates||[]){
+ for(const e of [...(q.budget?.estimates||[]),...(q.italy||[])]){
   const pieces=frSegmentPieces(legs,t,e.start,e.end,day);
   if(pieces.length)result.push({id:'estimate:'+e.start+':'+e.end,kind:'estimate',estimate:e,start:e.start,end:e.end,pieces});
  }
@@ -234,7 +235,8 @@ function frSegmentPopup(segment,q){
  }else{
   const e=segment.estimate;
   add('strong','Tramo de pago · estimación');
-  add('p',priceText(e.min,'EUR')+' – '+priceText(e.max,'EUR'),'fr-route-price');
+  add('p',e.min==null||e.max==null?'Tarifa pendiente':priceText(e.min,'EUR')+' – '+priceText(e.max,'EUR'),'fr-route-price');
+  if(e.country==='IT')add('small',e.source+' · estimación, no tarifa exacta de la concesionaria.','muted');
   add('div',e.km.toFixed(1)+' km sin tarifa de entrada/salida identificada.');
   add('small','Estimación por distancia, no es el precio de una cabina ni una tarifa oficial. No sumar varias veces.','muted');
  }
@@ -250,6 +252,7 @@ function frDrawSegments(map,q,t){
  if(frOfficialState.segmentQuote===q&&frOfficialState.segmentDay===day)return;
  frClearSegments();frOfficialState.segmentQuote=q;frOfficialState.segmentDay=day;
  if(!q||!map)return;
+ if(typeof ttDrawTunnelPoints==='function')ttDrawTunnelPoints(map,q,t,day);
  const pane=map.getPane('frPaidRoute')||map.createPane('frPaidRoute');pane.style.zIndex='450';
  const baseStyle=s=>({pane:'frPaidRoute',color:s.kind==='pair'?'#d51f35':'#d51f35',weight:7,opacity:.94,dashArray:s.kind==='estimate'?'8 9':null,lineCap:'round',lineJoin:'round',bubblingMouseEvents:false,className:'fr-paid-route-line'});
  for(const s of frDisplaySegments(q,t,day)){
@@ -364,7 +367,7 @@ function frDetachOfficialMap(){
  frOfficialState.map=null;frOfficialState.markers.clear();frOfficialState.handler=null;frOfficialState.override=null;frOfficialState.previewQuote=null;frOfficialState.revision++;
 }
 function frUpdateLiveSummary(t){
- const q=frCurrentOfficial(t);
+ const q=frCurrentOfficial(t);if(typeof ttRefreshTollMetric==='function')ttRefreshTollMetric(t);
  for(const section of document.querySelectorAll('[data-fr-live-summary]'))section.innerHTML=q?frTollRouteSummary(q):'<p class="small muted">Estaciones oficiales cargadas: '+frCatalog.stations.length+'. Calcula Carreteras para asociar tarifas.</p>';
 }
 function frSyncOfficialMap(map,t,override=null){

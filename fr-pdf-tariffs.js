@@ -80,9 +80,9 @@ function frFrenchPaidRanges(legs){
  }
  return {ranges:frUnionRanges(ranges),unknown};
 }
-function frBudgetForRoute(legs,candidates,vehicleClass,hits){
+function frBudgetForRoute(legs,candidates,vehicleClass,hits,independent=[]){
  const rate=FR_KM_RATES[vehicleClass];if(!rate)return null;
- const {ranges,unknown}=frFrenchPaidRanges(legs),priced=candidates.filter(m=>!m.ambiguous);
+ const original=frFrenchPaidRanges(legs),unknown=original.unknown,ranges=frSubtractRanges(original.ranges,independent.map(p=>({start:p.start,end:p.end}))),priced=candidates.filter(m=>!m.ambiguous);
  // Reference tariffs are included only in the planning budget, never in the current-price subtotal.
  const covered=priced.map(m=>({start:m.entryKm,end:m.exitKm})),left=frSubtractRanges(ranges,covered),round=n=>Math.round(n*100)/100;
  const paidKm=ranges.reduce((n,r)=>n+r.end-r.start,0),remainingKm=left.reduce((n,r)=>n+r.end-r.start,0),known=round(priced.reduce((n,m)=>n+m.price,0));

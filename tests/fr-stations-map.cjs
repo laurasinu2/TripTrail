@@ -23,7 +23,7 @@ assert.ok(h.frLegSpatialIndex(leg.geometry)([2.065,46]));assert.equal(h.frLegSpa
 const map={getBounds:()=>({pad:()=>({contains:()=>true}),getEast:()=>5,getWest:()=>1,getNorth:()=>48,getSouth:()=>44}),getZoom:()=>9,latLngToContainerPoint:p=>({x:(p[1]-2)*1000,y:p[0]*1000})};
 assert.equal(h.frStationLayerItems(map,groups,q,t,true).length,3);assert.equal(h.frStationLayerItems({...map,getZoom:()=>5},groups,q,t,true).length,2);assert.equal(h.frHideVectorTolls(map),true);
 assert.ok(fs.readFileSync('tools/package-pages.mjs','utf8').includes("'fr-stations-map.js'"));
-assert.ok(fs.readFileSync('sw.js','utf8').includes('fr-stations-map.js?v=65'));
+assert.ok(fs.readFileSync('sw.js','utf8').includes('fr-stations-map.js?v=66'));
 console.log('PASS: official station grouping, route proximity, automatic price class, non-French preservation, visibility and packaging');
 
 const future={stops:[{id:'a',date:'2027-07-01'},{id:'b',date:'2027-07-01'}]};

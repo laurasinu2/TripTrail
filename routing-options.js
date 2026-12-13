@@ -221,7 +221,7 @@ function tollMarkerPopup(point){
 function frPruneGenericMarkers(map,cache){
  if(!cache||typeof frIsFrenchTollPoint!=='function')return;
  const legs=cache.legs||[cache];
- for(let i=tollMapMarkers.length-1;i>=0;i--){const marker=tollMapMarkers[i],p=marker._ttTollPoint;if(p?.kind!=='vignette'&&p&&frIsFrenchTollPoint(p,legs)){if(map.hasLayer(marker))map.removeLayer(marker);tollMapMarkers.splice(i,1)}}
+ for(let i=tollMapMarkers.length-1;i>=0;i--){const marker=tollMapMarkers[i],p=marker._ttTollPoint;if(p?.kind!=='vignette'&&p&&(frIsFrenchTollPoint(p,legs)||typeof ttKnownTunnelPoint==='function'&&ttKnownTunnelPoint(p,state.trip,legs))){if(map.hasLayer(marker))map.removeLayer(marker);tollMapMarkers.splice(i,1)}}
 }
 function drawTollMapMarkers(map,t=state.trip,override=null){
  for(const marker of tollMapMarkers){if(map.hasLayer(marker))map.removeLayer(marker)}tollMapMarkers.length=0;
@@ -231,7 +231,7 @@ function drawTollMapMarkers(map,t=state.trip,override=null){
  if(!cache)return;
  const records=override?[]:currentQuote(t)?.records||[];
  const legs=cache.legs||[cache];
- const points=tollRouteMarkerData(legs,records).filter(p=>typeof frIsFrenchTollPoint!=='function'||!frIsFrenchTollPoint(p,legs));
+ const points=tollRouteMarkerData(legs,records).filter(p=>(typeof frIsFrenchTollPoint!=='function'||!frIsFrenchTollPoint(p,legs))&&!(typeof ttKnownTunnelPoint==='function'&&ttKnownTunnelPoint(p,t,legs)));
  for(const point of [...points,...vignettePlan(t,legs)]){
   if(override)point.preview=true;
   const icon=L.divIcon({className:'toll-map-marker toll-map-marker-active',html:tollIconSVG(tollMarkerKind(point),32),iconSize:[32,32],iconAnchor:[16,16]});
@@ -272,7 +272,8 @@ async function showTravelUsage(){
 }
 const actionWithoutTravel=handleAction;
 handleAction=async function(d){
- if(!['apply-toll-options','price-tolls','free-route','route-alternatives','travel-usage','fr-tariff-lookup','fr-tariff-calculate'].includes(d.act))return actionWithoutTravel(d);
+ if(!['apply-toll-options','price-tolls','free-route','route-alternatives','travel-usage','fr-tariff-lookup','fr-tariff-calculate','toll-breakdown'].includes(d.act))return actionWithoutTravel(d);
+ if(d.act==='toll-breakdown')return ttOpenTollBreakdown();
  return accountTask($(`[data-act="${d.act}"]`),async()=>{
   if(d.act==='fr-tariff-lookup')return openFrenchTariffCatalog();
   if(d.act==='fr-tariff-calculate'){const t=state.trip;if(t.routeCache?.signature!==routeSignature(t))throw new Error('Recalcula Carreteras primero.');await frRefreshEstimate(t,currentQuote(t)?.records||[],frVehicleClass(t));if(state.trip?.id===t.id)render();return}

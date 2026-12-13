@@ -257,6 +257,6 @@ function setupPoiFilters(){
  details.addEventListener('toggle',()=>{if(details.open)for(const other of tools.querySelectorAll('details'))if(other!==details)other.open=false});
 }
 const renderBeforePoi=render;
-render=function(){detachPoiLayer();if(typeof frDetachOfficialMap==='function')frDetachOfficialMap();const result=renderBeforePoi();if(state.trip&&state.tab==='ruta')setupPoiFilters();return result};
+render=function(){detachPoiLayer();if(typeof frDetachOfficialMap==='function')frDetachOfficialMap();const result=renderBeforePoi();if(state.trip&&state.tab==='ruta')setupPoiFilters();if(state.trip&&typeof ttEnsureSummary==='function')ttEnsureSummary(state.trip).catch(e=>console.warn('Toll summary',e));return result};
 const initBeforePoi=initMap;
 initMap=async function(){const element=$('#map');await initBeforePoi();if(element?.isConnected&&state.map?._container===element&&poiState.selected.size)await syncPoiLayer()};

@@ -92,9 +92,12 @@ function ttDrawTunnelPoints(map,q,t,day){
   frOfficialState.segments.push({segment:p,layers:[marker]});
  }
 }
+const ttTunnelMatchCache=new WeakMap();
 function ttKnownTunnelPoint(point,t,legs){
  if(!tollValidCoord(point.coord))return false;
- const q=frOfficialState.override?frOfficialState.previewQuote:frCurrentOfficial(t),tunnels=q?.tunnels||ttAlpineCharges(t,legs,frVehicleClass(t));
+ const q=frOfficialState.override?frOfficialState.previewQuote:frCurrentOfficial(t);
+ let tunnels=q?.tunnels;
+ if(!tunnels){const key=frVehicleClass(t)+'|'+JSON.stringify(t.stops.map(s=>s.date||''));let saved=ttTunnelMatchCache.get(legs);if(saved?.key!==key){saved={key,tunnels:ttAlpineCharges(t,legs,frVehicleClass(t))};ttTunnelMatchCache.set(legs,saved)}tunnels=saved.tunnels}
  // Remove only generic boundaries or duplicate named tunnel records; retain ordinary booths.
  return tunnels.some(p=>p.legKey===point.legKey&&tollDistanceM(p.coord,point.coord)<=p.rule.km*650&&(!point.record||point.record.toll_type==='tunnel'&&/mont.blanc|monte.bianco|fr[eé]jus|bernard|bernardo|schera/i.test(point.record.toll_name||'')));
 }
@@ -143,9 +146,10 @@ async function ttEnsureSummary(t){
  if(!t||!t.routeCache||t.routeCache.signature!==routeSignature(t))return;
  if(frCurrentOfficial(t)){ttRefreshTollMetric(t);return}
  const key=frQuoteKey(t),actor=account.user?.id;
- if(ttSummaryPending===key)return;
- ttSummaryPending=key;
- try{await frLoadCatalog();if(state.trip?.id===t.id&&account.user?.id===actor&&frQuoteKey(state.trip)===key){frCalculateOfficial(state.trip,null,frVehicleClass(state.trip));ttRefreshTollMetric(state.trip)}}finally{if(ttSummaryPending===key)ttSummaryPending=null}
+ if(ttSummaryPending?.key===key&&ttSummaryPending.actor===actor)return ttSummaryPending.promise;
+ const job={key,actor,promise:null};ttSummaryPending=job;
+ job.promise=(async()=>{try{await frLoadCatalog();if(state.trip?.id===t.id&&account.user?.id===actor&&frQuoteKey(state.trip)===key){frCalculateOfficial(state.trip,null,frVehicleClass(state.trip));ttRefreshTollMetric(state.trip)}}finally{if(ttSummaryPending===job)ttSummaryPending=null}})();
+ return job.promise;
 }
 async function ttOpenTollBreakdown(){
  const t=state.trip,actor=account.user?.id;if(!t)return;

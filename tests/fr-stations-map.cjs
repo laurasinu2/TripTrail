@@ -5,9 +5,9 @@ function fakeDocument(){
 function content(e){return [e.textContent,...e.children.map(content)].join(' ')}
 function findTag(e,tag){if(e.tag===tag)return e;for(const child of e.children){const found=findTag(child,tag);if(found)return found}}
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const tjs=fs.readFileSync('fr-tariffs.js','utf8'),mjs=fs.readFileSync('fr-stations-map.js','utf8'),rjs=fs.readFileSync('routing-options.js','utf8');
+const tjs=fs.readFileSync('fr-tariffs.js','utf8'),mjs=fs.readFileSync('fr-pdf-tariffs.js','utf8')+fs.readFileSync('fr-stations-map.js','utf8'),rjs=fs.readFileSync('routing-options.js','utf8');
 const helper=rjs.slice(rjs.indexOf('function tollValidCoord('),rjs.indexOf('// ORS country IDs'));
-const h=new Function('document','priceText','routeSignature','const routeProfile=t=>t?.tollOptions?.profile||"driving-car";'+helper+tjs+mjs+';return {frGroupStations,frOfficialRoute,frParseTariffs,frParseStations,frIsFrenchTollPoint,frLegSpatialIndex,FR_TARIFF_SOURCES,frStationLayerItems,frHideVectorTolls,frOfficialPopup}')(fakeDocument(),(price,currency)=>price.toFixed(2)+' '+currency,()=> 'test');
+const h=new Function('document','priceText','routeSignature','const routeProfile=t=>t?.tollOptions?.profile||"driving-car";'+helper+tjs+mjs+';return {frGroupStations,frOfficialRoute,frParseTariffs,frParseStations,frIsFrenchTollPoint,frLegSpatialIndex,FR_TARIFF_SOURCES,frStationLayerItems,frHideVectorTolls,frOfficialPopup,frPDFLookup,frPDFStationReference,frBudgetForRoute,frFrenchPaidRanges,frSubtractRanges,frPDFIndex}')(fakeDocument(),(price,currency)=>price.toFixed(2)+' '+currency,()=> 'test');
 const groups=h.frGroupStations([{name:'ALPHA',display:'Alpha Entrée',coord:[2,46]},{name:'ALPHA',display:'Alpha Sortie',coord:[2.0003,46]},{name:'BETA',display:'Beta',coord:[2.13,46]},{name:'FAR',display:'Far',coord:[3,47]}]);
 assert.equal(groups.length,3);assert.equal(groups[0].members.length,2);
 const csv='gare_entree,gare_sortie,distance_tarifaire_km,tarif_classe_1,tarif_classe_2,tarif_classe_3,tarif_classe_4,tarif_classe_5\nALPHA,BETA,10,12.5,20,30,40,6\nBETA,ALPHA,10,13,21,31,41,7';
@@ -23,7 +23,7 @@ assert.ok(h.frLegSpatialIndex(leg.geometry)([2.065,46]));assert.equal(h.frLegSpa
 const map={getBounds:()=>({pad:()=>({contains:()=>true}),getEast:()=>5,getWest:()=>1,getNorth:()=>48,getSouth:()=>44}),getZoom:()=>9,latLngToContainerPoint:p=>({x:(p[1]-2)*1000,y:p[0]*1000})};
 assert.equal(h.frStationLayerItems(map,groups,q,t,true).length,3);assert.equal(h.frStationLayerItems({...map,getZoom:()=>5},groups,q,t,true).length,2);assert.equal(h.frHideVectorTolls(map),true);
 assert.ok(fs.readFileSync('tools/package-pages.mjs','utf8').includes("'fr-stations-map.js'"));
-assert.ok(fs.readFileSync('sw.js','utf8').includes('fr-stations-map.js?v=63'));
+assert.ok(fs.readFileSync('sw.js','utf8').includes('fr-stations-map.js?v=64'));
 console.log('PASS: official station grouping, route proximity, automatic price class, non-French preservation, visibility and packaging');
 
 const future={stops:[{id:'a',date:'2027-07-01'},{id:'b',date:'2027-07-01'}]};
@@ -61,3 +61,20 @@ assert.ok(select);assert.ok(!content(clustered).includes('12.50 EUR'));
 select.value=groups[0].id;select.listeners.change();
 assert.ok(content(clustered).includes('12.50 EUR'));assert.ok(!content(clustered).includes('99.00 EUR'));
 console.log('PASS: station-specific popups, no unrelated prices or trip subtotal, explicit grouped-station selection');
+
+const per={names:new Set(['LE PERTHUS']),coord:[2.88,42.46]},vienne={names:new Set(['VIENNE']),coord:[4.87,45.52]};
+assert.equal(h.frPDFLookup(per,vienne,1,'2026-12-20',470).price,55.5);
+assert.equal(h.frPDFLookup(per,vienne,2,'2026-12-20',470),null);
+assert.equal(h.frPDFLookup(per,vienne,1,'2027-07-01',470).referenceOnly,true);
+assert.equal(h.frPDFLookup(per,vienne,1,'2026-12-20',100),null);
+const budget=h.frBudgetForRoute([leg],[],1,[]);
+assert.ok(budget.available&&budget.min>0&&budget.max>budget.min);
+const complete=h.frBudgetForRoute([leg],q.candidates,1,q.hits);
+assert.equal(complete.remainingKm,0);assert.equal(complete.min,12.5);assert.equal(complete.max,12.5);
+const partial=h.frBudgetForRoute([leg],[{...q.candidates[0],entryKm:2,exitKm:6}],1,q.hits);
+assert.ok(partial.remainingKm>0&&partial.remainingKm<budget.paidKm);
+assert.equal(h.frBudgetForRoute([{...leg,countryRanges:[[0,2,193]]}],[],1,[]).available,false);
+assert.equal(h.frBudgetForRoute([{...leg,countryRanges:[]}],[],1,[]).unknown,true);
+assert.equal(h.frPDFStationReference({names:new Set(['MONTESSON BPV SENS 1'])},1).price,10.8);
+assert.ok(h.frPDFIndex.length>200);
+console.log('PASS: selected PDF tariffs, unsupported classes, reference dates, France-only remaining distance and non-overlapping budget');

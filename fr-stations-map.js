@@ -103,7 +103,9 @@ function frOfficialLookup(tables,a,b,vehicleClass,date,km,entryDate=date){
   const tariff=frCatalogLookup([table],entry[0],exit[0],vehicleClass,valid?date:source.validFrom,km);
   if(tariff)matched.push({...tariff,referenceOnly:!valid});
  }
- return matched.length===1?matched[0]:null;
+ const pdf=typeof frPDFLookup==='function'?frPDFLookup(a,b,vehicleClass,date,km,entryDate):null;
+ if(pdf&&matched.length===1&&Math.abs(pdf.price-matched[0].price)>.005)return null;
+ return matched.length===1?matched[0]:matched.length===0?pdf:null;
 }
 function frPaidFraction(paid,a,b){
  if(b<=a)return 0;
@@ -128,7 +130,8 @@ function frOfficialRoute(t,legs,groups,tables,vehicleClass){
  for(const p of candidates)p.ambiguous=candidates.some(q=>q!==p&&(Math.abs(p.entryKm-q.exitKm)<.01||Math.abs(p.exitKm-q.entryKm)<.01));
  const priced=candidates.filter(m=>!m.ambiguous&&!m.referenceOnly),refs=candidates.filter(m=>!m.ambiguous&&m.referenceOnly),sum=items=>items.reduce((n,m)=>n+Math.round(m.price*100),0)/100;
  const total=priced.length?sum(priced):null,referenceTotal=refs.length?sum(refs):null;
- return {hits,candidates,total,referenceTotal,vehicleClass,matches:[],loaded:tables.map(t=>t.source.id),errors:[...frCatalog.errors],stationCount:frCatalog.stations.length};
+ const budget=typeof frBudgetForRoute==='function'&&routeProfile(t)==='driving-car'?frBudgetForRoute(legs,candidates,vehicleClass,hits):null;
+ return {hits,candidates,total,referenceTotal,budget,vehicleClass,matches:[],loaded:tables.map(t=>t.source.id),errors:[...frCatalog.errors],stationCount:frCatalog.stations.length};
 }
 function frOfficialGroups(){
  if(frOfficialState.stationSource!==frCatalog.stations){frOfficialState.stationSource=frCatalog.stations;frOfficialState.groups=frGroupStations(frCatalog.stations)}
@@ -163,8 +166,9 @@ function frHideVectorTolls(map){
 }
 function frTollRouteSummary(q){
  if(!q)return '<p class="small muted">Cargando estaciones y tarifas locales…</p>';
- const rows=q.candidates||[],total=q.total;
- return '<p><strong>'+(total!==null?esc(priceText(total,'EUR'))+' · subtotal estimado':rows.length?'Tarifas de referencia o alternativas disponibles':'Sin tarifas asociadas a esta ruta en APRR/AREA')+'</strong></p>'+(q.referenceTotal!==null?'<p class="small muted">Referencia de febrero 2026 (fuera de vigencia): '+esc(priceText(q.referenceTotal,'EUR'))+'</p>':'')+'<p class="small muted">'+q.hits.length+' estaciones próximas al recorrido · '+q.stationCount+' puntos del fichero oficial. No es el total de Francia.</p>'+rows.map(m=>'<div class="fr-tariff-row">'+esc(m.fromName+' → '+m.toName)+' <strong>'+esc(priceText(m.price,'EUR'))+'</strong><small>'+esc(m.source.id+' · clase '+m.vehicleClass+(m.ambiguous?' · posible cobro alternativo, no sumado':m.referenceOnly?' · referencia febrero 2026, no vigente':' · estimación por recorrido'))+'</small></div>').join('')+(q.errors.length?'<p class="small muted">'+esc(q.errors.join(' · '))+'</p>':'');
+ const rows=q.candidates||[],total=q.total,b=q.budget;
+ const budgetHTML=b?.available?'<div class="notice"><strong>Presupuesto orientativo Francia: '+esc(priceText(b.min,'EUR'))+' – '+esc(priceText(b.max,'EUR'))+'</strong><p class="small">'+esc(b.paidKm.toFixed(1))+' km de pago identificados · '+esc(b.remainingKm.toFixed(1))+' km sin tarifa asociada, estimados a '+esc(priceText(b.rate[0],'EUR'))+'–'+esc(priceText(b.rate[1],'EUR'))+'/km. '+(b.reference?'Incluye tarifas de referencia 2026. ':'')+(b.unknown?'Faltan datos de país en algún tramo. ':'')+'Orientación basada en APRR/AREA; no es una cotización ni un máximo garantizado. No incluye viñetas ni cargos fuera de Francia.</p></div>':b?.unknown?'<p class="small muted">Faltan rangos de país para estimar kilómetros franceses: recalcula Carreteras.</p>':'';
+ return budgetHTML+'<p><strong>'+(total!==null?esc(priceText(total,'EUR'))+' · subtotal estimado':rows.length?'Tarifas de referencia o alternativas disponibles':'Sin parejas de tarifa identificadas en los catálogos')+'</strong></p>'+(q.referenceTotal!==null?'<p class="small muted">Referencia de febrero 2026 (fuera de vigencia): '+esc(priceText(q.referenceTotal,'EUR'))+'</p>':'')+'<p class="small muted">'+q.hits.length+' estaciones próximas al recorrido · '+q.stationCount+' puntos del fichero oficial. No es el total de Francia.</p>'+rows.map(m=>'<div class="fr-tariff-row">'+esc(m.fromName+' → '+m.toName)+' <strong>'+esc(priceText(m.price,'EUR'))+'</strong><small>'+esc(m.source.id+(m.page?' · PDF pág. '+m.page:'')+' · clase '+m.vehicleClass+(m.ambiguous?' · posible cobro alternativo, no sumado':m.referenceOnly?' · referencia febrero 2026, no vigente':' · estimación por recorrido'))+'</small></div>').join('')+(q.errors.length?'<p class="small muted">'+esc(q.errors.join(' · '))+'</p>':'');
 }
 // A station popup is scoped to the selected physical station, never the trip subtotal.
 function frOfficialPopup(group,groups,q,t,active){
@@ -189,10 +193,13 @@ function frOfficialPopup(group,groups,q,t,active){
    const entry=m.entryId===selected.id,exit=m.exitId===selected.id;
    add(body,'p',priceText(m.price,'EUR'),'fr-route-price');
    add(body,'div',m.fromName+' → '+m.toName,'small');
-   add(body,'small',m.source.id+' · clase '+m.vehicleClass+(entry&&!exit?' · Entrada (tarifa del recorrido)':exit&&!entry?' · Salida (tarifa del recorrido)':' · Tarifa del recorrido'),'muted');
-   add(body,'small',(m.referenceOnly?'Referencia febrero 2026, no vigente. ':'')+(m.ambiguous?'Posible pareja alternativa; no sumada.':'Un único cobro por recorrido; no sumar entrada y salida.'),'muted');
+   add(body,'small',m.source.id+(m.page?' · PDF pág. '+m.page:'')+' · clase '+m.vehicleClass+(entry&&!exit?' · Entrada (tarifa del recorrido)':exit&&!entry?' · Salida (tarifa del recorrido)':' · Tarifa del recorrido'),'muted');
+   add(body,'small',(m.referenceOnly?'Referencia 2026, fuera de periodo. ':'')+(m.ambiguous?'Posible pareja alternativa; no sumada.':'Un único cobro por recorrido; no sumar entrada y salida.'),'muted');
   }
-  if(!own.length)add(body,'p',!q?(t.routeCache?.signature===routeSignature(t)?'Cargando tarifas de esta estación…':'Calcula Carreteras para asociar tarifas.'):onRoute?'Sin tarifa asociada a esta estación en APRR/AREA.':'Esta estación no tiene una tarifa asociada a tu recorrido.','small muted');
+  const fixed=typeof frPDFStationReference==='function'?frPDFStationReference(selected,q?.vehicleClass||1):null;
+  if(fixed&&!own.length){add(body,'p',priceText(fixed.price,'EUR'),'fr-route-price');add(body,'small',fixed.source.id+' · PDF pág. '+fixed.page+' · '+fixed.note+' (referencia; no sumada automáticamente).','muted')}
+  if(!own.length&&!fixed&&onRoute){const estimates=(q?.budget?.estimates||[]).filter(e=>e.stationIds.includes(selected.id));for(const e of estimates){add(body,'p',priceText(e.min,'EUR')+' – '+priceText(e.max,'EUR'),'fr-route-price');add(body,'small','Estimación de '+e.km.toFixed(1)+' km de vía de pago sin tarifa de pareja. No es el precio de esta cabina; no sumar este importe de nuevo.','muted')}}
+  if(!own.length&&!fixed&&!(onRoute&&q?.budget?.estimates?.some(e=>e.stationIds.includes(selected.id))))add(body,'p',!q?(t.routeCache?.signature===routeSignature(t)?'Cargando tarifas de esta estación…':'Calcula Carreteras para asociar tarifas.'):onRoute?'Sin tarifa asociada a esta estación en los catálogos disponibles.':'Esta estación no tiene una tarifa asociada a tu recorrido.','small muted');
   add(body,'small',FR_STATION_ATTRIBUTION,'muted');
  }
  show(group);

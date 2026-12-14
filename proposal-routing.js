@@ -47,5 +47,6 @@ const mapBeforeWorkspaceFilter=initMap;
 initMap=async function(){
  const element=$('#map');await mapBeforeWorkspaceFilter();
  if(element?.isConnected&&$('#map')===element&&typeof routeWorkspaceRefresh==='function')routeWorkspaceRefresh();
+ if(typeof ttSyncLegPreview==='function')ttSyncLegPreview();
 };
 startTravel().catch(error=>alert(error.message));

@@ -99,12 +99,57 @@ function ttLegPreviewTrip(t,from,to,route){
  temp.routeCache={signature:routeSignature(temp),legs:[leg],hasTolls:leg.hasTolls,confirmedTollFree:leg.confirmedTollFree};
  return {temp,leg};
 }
+// Attribute a vignette only when this incoming leg adds a required validity period.
+function ttIncrementalVignettes(t,from,to,leg){
+ const index=t.stops.findIndex(s=>s.id===to.id),previous=[];
+ let incomplete=false;
+ for(let i=1;i<index;i++){
+  const a=t.stops[i-1],b=t.stops[i],saved=ttSharedReusable(t,a,b)||[...(t.routeCache?.legs||[]),...(t.routeLegCache||[])].find(l=>ttValidLeg(l)&&ttRequestMatches(l,t,a,b));
+  if(saved)previous.push({...saved,legKey:tollLegKey(a,b)});
+  else incomplete=true;
+ }
+ const current={...leg,legKey:tollLegKey(from,to)};
+ const before=new Map(vignettePlan(t,previous).map(p=>[p.rule.code,p]));
+ const after=new Map(vignettePlan(t,[...previous,current]).map(p=>[p.rule.code,p]));
+ return vignettePlan(t,[current]).map(p=>{
+  const old=before.get(p.rule.code),next=after.get(p.rule.code);
+  let cost=p.owned?0:next?.price!=null&&(!old||old.price!=null)?Math.max(0,next.price-(old?.price||0)):null;
+  if(incomplete&&!p.owned&&cost!==0)cost=null;
+  return {name:p.name,min:cost,max:cost,currency:p.currency||'EUR',note:p.owned?'Ya adquirida':cost===0?'Ya contabilizada en un tramo anterior':cost==null?'Vigencia o tramos anteriores sin confirmar':'Nueva viñeta necesaria en este tramo',url:p.rule.url};
+ });
+}
+function ttBudgetRows(rows,pending=false,confirmedFree=false){
+ const totals=new Map();
+ for(const row of rows){
+  if(row.min==null||row.max==null){pending=true;continue}
+  const sum=totals.get(row.currency)||{currency:row.currency,min:0,max:0};
+  sum.min+=row.min;sum.max+=row.max;totals.set(row.currency,sum);
+ }
+ if(!totals.size&&confirmedFree&&!pending)totals.set('EUR',{currency:'EUR',min:0,max:0});
+ return {rows,totals:[...totals.values()],pending:pending||!totals.size};
+}
 function ttEstimateAlternative(t,from,to,route,vehicleClass){
  const {temp,leg}=ttLegPreviewTrip(t,from,to,route);
  const q=ttTollAugment(frOfficialRoute(temp,[leg],frOfficialGroups(),[...frCatalog.tables.values()],vehicleClass),temp,[leg]);
  const budget=ttTollBreakdown(temp,q);
- // Some unpriced alternatives have no tolls detected but lack complete metadata. Never rank them as zero.
- return budget;
+ const rows=budget.rows.filter(r=>!r.name.startsWith('Viñeta de '));
+ const unknownOutsideVignette=budget.pending&&!budget.rows.some(r=>r.name.startsWith('Viñeta de ')&&r.min==null);
+ rows.push(...ttIncrementalVignettes(t,from,to,leg));
+ return ttBudgetRows(rows,unknownOutsideVignette,route.confirmedTollFree===true||budget.totals.length>0);
+}
+function ttAlternativeFuel(t,route){
+ const car=t.car||{};
+ const valid=v=>v!=null&&v!==''&&Number.isFinite(Number(v))&&Number(v)>0;
+ if(!valid(car.consumption)||!valid(car.fuelPrice))return null;
+ return estimateFuelFromLegs(t,[{km:route.distanceKm,durationSec:route.durationSec,source:'road'}]);
+}
+function ttIncrementText(budget){
+ if(!budget?.totals?.length)return 'Pendiente';
+ return budget.totals.map(v=>'+'+ttRangeText(v.min,v.max,v.currency)).join(' · ')+(budget.pending?' *':'');
+}
+function ttRoadBudget(budget,fuel){
+ if(!fuel)return {totals:[],pending:true};
+ return ttBudgetRows([...(budget?.rows||[]),{name:'Combustible',min:fuel.cost,max:fuel.cost,currency:'EUR'}],!budget||budget.pending);
 }
 function ttComparableCost(a,b){
  if(!a||!b||a.pending||b.pending||!a.totals.length||!b.totals.length)return null;
@@ -169,40 +214,157 @@ function ttMainRoads(route){
  const names=[...new Set((route.segments||[]).flatMap(s=>(s.steps||[]).map(x=>String(x.name||'').trim())).filter(s=>/\b(?:A|AP|E|N|D|SS|SR|RN)\s*[- ]?\d+\b/i.test(s)))];
  return names.slice(0,5).join(' · ');
 }
+const TT_PREVIEW_STYLES={fast:{color:'#ffe044',dashArray:null},cheap:{color:'#ffa83e',dashArray:'13 6'},free:{color:'#f4efae',dashArray:'5 8'}};
 function ttAlternativeHTML(options,t,from,to,errors){
  const count=ttCommonCars(t,ttPairKey(from,to,routeProfile(t))).length;
- return '<p class="small muted">'+(count>1?'Se guardará el mismo recorrido para '+count+' coches que comparten estas dos paradas.':'Se guardará el recorrido de este tramo.')+' Los importes son estimaciones de peajes por coche, sin combustible. Las viñetas se recalculan para el viaje completo. La elección se conserva aunque cambies los ajustes generales de peajes.</p>'+options.map((opt,i)=>{
+ return '<p class="small muted">'+(count>1?'Mismo recorrido para '+count+' coches. ':'')+'Importes añadidos desde la parada anterior, por este coche. * Estimación parcial.</p>'+options.map((opt,i)=>{
   const p=opt.candidate,r=p?.route,label=opt.kind==='cheap'&&!opt.comparable?'Opción económica · coste sin confirmar':TT_LEG_LABELS[opt.kind];
   if(!p)return '<div class="tt-leg-option"><strong>'+esc(label)+'</strong><p class="small muted">No disponible para este trayecto.</p></div>';
-  const notes=[opt.kind==='cheap'&&!opt.distinct?'No se ha encontrado una alternativa más barata distinta.':opt.kind==='cheap'&&!opt.comparable?'Comparación parcial; no se puede confirmar cuál cuesta menos.':opt.kind==='cheap'?'Menor coste medio entre las alternativas comparables, no mínimo garantizado.':'',opt.kind==='free'&&!r.confirmedTollFree?'ORS no confirma que esté libre de peajes.':opt.kind==='fast'&&!r.hasTolls?'No se han detectado peajes en la ruta permitida.':'',p.budget?.pending?'Coste parcial: faltan tarifas.':''].filter(Boolean).join(' ');
-  return '<div class="tt-leg-option"><div class="tt-leg-option-head"><strong>'+esc(label)+'</strong><strong>'+esc(ttTollTotalText(p.budget))+'</strong></div><div class="row wrap"><span class="pill">'+esc(fmtDuration(r.durationSec))+'</span><span class="pill">'+esc(num(r.distanceKm))+' km</span></div>'+(ttMainRoads(r)?'<p class="small muted">'+esc(ttMainRoads(r))+'</p>':'')+(notes?'<p class="small muted">'+esc(notes)+'</p>':'')+(isTripAdmin(t)?'<button type="button" class="btn primary" data-tt-leg-select="'+i+'">Elegir esta ruta</button>':'')+'</div>';
+  const notes=[opt.kind==='cheap'&&!opt.distinct?'No se ha encontrado otra ruta más barata.':opt.kind==='cheap'&&!opt.comparable?'Comparación parcial.':opt.kind==='cheap'?'Menor coste entre las alternativas comparables.':'',opt.kind==='free'&&!r.confirmedTollFree?'ORS no confirma que esté libre de peajes.':'',p.budget?.pending?'Faltan tarifas.':''].filter(Boolean).join(' ');
+  const fuel=p.fuel,road=ttRoadBudget(p.budget,fuel),same=options.slice(0,i).find(o=>o.candidate&&ttSameGeometry(o.candidate.route.geometry,r.geometry));
+  const vignette=(p.budget?.rows||[]).filter(v=>v.name.startsWith('Viñeta de ')).map(v=>'<p class="small muted">'+esc(v.name+': '+v.note)+'</p>').join('');
+  return '<article class="tt-leg-option" data-tt-preview="'+i+'" style="--tt-route-color:'+TT_PREVIEW_STYLES[opt.kind].color+'"><button type="button" class="tt-leg-focus" data-tt-focus="'+i+'" aria-pressed="false"><span class="tt-route-swatch '+opt.kind+'"></span><strong>'+esc(label)+'</strong><span class="small muted">Ver en mapa</span></button><div class="row wrap"><span class="pill">'+esc(fmtDuration(r.durationSec))+'</span><span class="pill">'+esc(num(r.distanceKm))+' km</span></div><div class="tt-leg-costs"><span>Peajes</span><strong>'+esc(ttIncrementText(p.budget))+'</strong><span>Combustible'+(fuel?' · '+esc(num(fuel.liters))+' L':'')+'</span><strong>'+esc(fuel?'+'+money(fuel.cost):'Pendiente')+'</strong><span class="tt-leg-total">Total del tramo</span><strong class="tt-leg-total">'+esc(ttIncrementText(road))+'</strong></div>'+(same?'<p class="small muted">Mismo recorrido que '+esc(TT_LEG_LABELS[same.kind])+'.</p>':'')+(ttMainRoads(r)?'<p class="small muted">'+esc(ttMainRoads(r))+'</p>':'')+vignette+(notes?'<p class="small muted">'+esc(notes)+'</p>':'')+(isTripAdmin(t)?'<button type="button" class="btn primary" data-tt-leg-select="'+i+'">Elegir esta ruta</button>':'')+'</article>';
  }).join('')+(errors.length?'<p class="small muted">Alguna consulta no está disponible. Se muestran las rutas obtenidas.</p>':'');
+}
+let ttLegPanel=null;
+function ttClearLegLayers(s){
+ if(!s)return;
+ if(s.map&&s.group&&s.map.hasLayer(s.group))s.map.removeLayer(s.group);
+ if(s.dim&&s.map?.hasLayer(s.dim.line))s.dim.line.setStyle({opacity:s.dim.opacity});
+ s.group=null;s.lines=[];s.dim=null;
+}
+function ttCloseLegPanel(restore=true){
+ const s=ttLegPanel;if(!s)return;
+ ttLegPanel=null;s.version++;ttClearLegLayers(s);
+ document.removeEventListener('keydown',s.escape,true);
+ window.removeEventListener('resize',s.resize);
+ s.panel.remove();s.stage.classList.remove('tt-comparing');
+ s.shell.classList.remove('tt-comparing-shell');
+ if(typeof routeWorkspaceState!=='undefined'){
+  if(restore&&s.stage.isConnected){
+   const click=action=>s.shell.querySelector('[data-workspace-action="'+action+'"]')?.click();
+   if(routeWorkspaceState.expanded!==s.layout.expanded)click('expand');
+   if(routeWorkspaceState.stopsOpen!==s.layout.stopsOpen)click('stops');
+   if(routeWorkspaceState.expanded&&routeWorkspaceState.infoOpen!==s.layout.infoOpen)click('info');
+  }
+  Object.assign(routeWorkspaceState,s.layout);
+ }
+ if(restore&&s.map===state.map&&s.view){
+  resizeWorkspaceMap();
+  requestAnimationFrame(()=>{if(!ttLegPanel&&state.map===s.map){s.map.invalidateSize({pan:false});s.map.setView(s.view.center,s.view.zoom,{animate:false})}});
+ }
+ if(restore&&s.trigger?.isConnected)s.trigger.focus({preventScroll:true});
+}
+function ttFitPreview(s,only=null){
+ if(!s?.map||!s.lines.length)return;
+ const points=s.lines.filter(l=>only==null||l.indices.includes(only)).flatMap(l=>l.points);
+ if(!points.length)return;
+ const mobile=window.matchMedia('(max-width:900px)').matches,rect=s.panel.getBoundingClientRect(),mapRect=s.map.getContainer().getBoundingClientRect();
+ const right=mobile?28:Math.min(rect.width+32,mapRect.width*.62),bottom=mobile?Math.min(rect.height+24,mapRect.height*.65):35;
+ s.map.invalidateSize({pan:false});
+ s.map.fitBounds(points,{paddingTopLeft:[32,mobile?110:105],paddingBottomRight:[right,bottom],maxZoom:13,animate:false});
+}
+function ttFocusLegPreview(s,index,fit=false,scroll=false,temporary=false){
+ if(ttLegPanel!==s)return;
+ if(!temporary)s.selected=index;
+ for(const l of s.lines){
+  const active=index!=null&&l.indices.includes(index);
+  l.line.setStyle({color:active?'#ffe044':l.style.color,weight:active?7:4,opacity:(index==null||active)? .96 : .44});
+  l.outline.setStyle({weight:active?11:7,opacity:(index==null||active)? .85 : .30});
+  if(active){l.outline.bringToFront();l.line.bringToFront()}
+ }
+ for(const card of s.body.querySelectorAll('[data-tt-preview]')){
+  const active=Number(card.dataset.ttPreview)===index;
+  card.classList.toggle('is-preview',active);
+  card.querySelector('[data-tt-focus]')?.setAttribute('aria-pressed',String(active));
+  if(active&&scroll)card.scrollIntoView({block:'nearest'});
+ }
+ if(fit)ttFitPreview(s,index);
+}
+function ttSyncLegPreview(){
+ const s=ttLegPanel,map=state.map;
+ if(!s||!s.stage.isConnected||!map||!s.options||typeof L==='undefined')return;
+ if(s.map===map&&s.group&&map.hasLayer(s.group))return;
+ ttClearLegLayers(s);s.map=map;
+ s.view=s.view||{center:map.getCenter(),zoom:map.getZoom()};
+ if(state.polyline&&map.hasLayer(state.polyline)){
+  s.dim={line:state.polyline,opacity:state.polyline.options.opacity};state.polyline.setStyle({opacity:.22});
+ }
+ if(!map.getPane('tt-leg-preview')){const pane=map.createPane('tt-leg-preview');pane.style.zIndex='460'}
+ s.group=L.layerGroup().addTo(map);
+ s.options.forEach((opt,i)=>{
+  const r=opt.candidate?.route;if(!ttValidLeg(r))return;
+  const existing=s.lines.find(l=>ttSameGeometry(l.geometry,r.geometry));
+  if(existing){existing.indices.push(i);return}
+  const points=r.geometry.map(([lng,lat])=>[lat,lng]),style=TT_PREVIEW_STYLES[opt.kind];
+  const outline=L.polyline(points,{pane:'tt-leg-preview',color:'#101719',weight:7,opacity:.85,interactive:false,lineCap:'round'}).addTo(s.group);
+  const line=L.polyline(points,{pane:'tt-leg-preview',...style,weight:4,opacity:.96,lineCap:'round',bubblingMouseEvents:false}).addTo(s.group);
+  const entry={geometry:r.geometry,points,indices:[i],line,outline,style};s.lines.push(entry);
+  line.on('click',()=>ttFocusLegPreview(s,entry.indices.includes(s.selected)?s.selected:entry.indices[0],true,true));
+  line.on('mouseover',()=>ttFocusLegPreview(s,entry.indices[0],false,false,true));
+  line.on('mouseout',()=>ttFocusLegPreview(s,s.selected,false,false,true));
+ });
+ for(const [label,stop] of [['A',s.from],['B',s.to]]){
+  L.marker([Number(stop.lat),Number(stop.lng)],{icon:L.divIcon({className:'tt-preview-endpoint',html:label,iconSize:[30,30],iconAnchor:[15,15]}),zIndexOffset:2000,interactive:false}).addTo(s.group);
+ }
+ ttFocusLegPreview(s,s.selected);ttFitPreview(s);
 }
 async function ttOpenLegChoices(toId=null){
  const t=state.trip;if(!t||t.stops.length<2)return;
  if(routeProfile(t)!=='driving-car')return alert('Las alternativas de peajes están disponibles para rutas en coche.');
- const actor=account.user?.id,tripId=t.id;
- const a=modal('Elegir ruta entre paradas','<label class="field">Trayecto<select id="tt-leg-pair">'+t.stops.slice(1).map((to,i)=>'<option value="'+esc(to.id)+'">'+esc(t.stops[i].name+' → '+to.name)+'</option>').join('')+'</select></label><div id="tt-leg-options" role="status">Calculando alternativas…</div>',[{id:'close',label:'Cerrar'}]);a.close.onclick=closeModal;
- const select=$('#tt-leg-pair'),body=$('#tt-leg-options');if(toId)select.value=toId;
- let version=0;
+ ttCloseLegPanel();
+ if(state.tab!=='ruta'){state.tab='ruta';render()}
+ const stage=$('.workspace-stage'),shell=$('.route-workspace-shell');
+ if(!stage||!shell)return alert('Abre la pestaña Ruta para comparar los recorridos.');
+ const actor=account.user?.id,tripId=t.id,trigger=document.activeElement,layout={expanded:routeWorkspaceState.expanded,stopsOpen:routeWorkspaceState.stopsOpen,infoOpen:routeWorkspaceState.infoOpen,day:routeWorkspaceState.day};
+ const view=state.map?{center:state.map.getCenter(),zoom:state.map.getZoom()}:null;
+ const click=action=>shell.querySelector('[data-workspace-action="'+action+'"]')?.click();
+ if(!routeWorkspaceState.expanded)click('expand');
+ if(routeWorkspaceState.stopsOpen)click('stops');
+ if(routeWorkspaceState.infoOpen)click('info');
+ const panel=document.createElement('aside');panel.className='card tt-leg-panel';panel.setAttribute('aria-label','Elegir ruta entre paradas');
+ panel.innerHTML='<header class="tt-leg-panel-head"><div><div class="eyebrow">TripTrail</div><h2>Elegir ruta entre paradas</h2></div><button type="button" class="icon-btn" data-tt-close aria-label="Cerrar comparador">×</button></header><label class="field tt-leg-pair-label">Trayecto<select id="tt-leg-pair">'+t.stops.slice(1).map((to,i)=>'<option value="'+esc(to.id)+'">'+esc(t.stops[i].name+' → '+to.name)+'</option>').join('')+'</select></label><div class="tt-leg-panel-tools"><button type="button" class="btn" data-tt-all>Ver todas las rutas</button><button type="button" class="btn tt-leg-collapse" data-tt-collapse aria-expanded="true">Reducir panel</button></div><div id="tt-leg-options" class="tt-leg-panel-body" aria-live="polite">Calculando alternativas…</div>';
+ stage.append(panel);stage.classList.add('tt-comparing');shell.classList.add('tt-comparing-shell');
+ const select=panel.querySelector('#tt-leg-pair'),body=panel.querySelector('#tt-leg-options');
+ if(toId&&Array.from(select.options).some(o=>o.value===toId))select.value=toId;
+ const s={panel,stage,shell,body,layout,view,trigger,version:0,map:null,group:null,lines:[],selected:null,options:null,cache:new Map(),escape:null,resize:null};
+ ttLegPanel=s;
+ s.escape=e=>{if(e.key==='Escape'&&ttLegPanel===s&&!document.querySelector('dialog[open]')){e.preventDefault();e.stopPropagation();ttCloseLegPanel()}};
+ s.resize=()=>{if(ttLegPanel===s)ttFitPreview(s,s.selected)};
+ document.addEventListener('keydown',s.escape,true);window.addEventListener('resize',s.resize);
+ panel.querySelector('[data-tt-close]').onclick=()=>ttCloseLegPanel();
+ panel.querySelector('[data-tt-all]').onclick=()=>ttFocusLegPreview(s,null,true);
+ const collapse=panel.querySelector('[data-tt-collapse]');
+ collapse.onclick=()=>{const reduced=panel.classList.toggle('is-collapsed');collapse.textContent=reduced?'Ampliar panel':'Reducir panel';collapse.setAttribute('aria-expanded',String(!reduced));ttFitPreview(s,s.selected)};
+ const active=v=>ttLegPanel===s&&v===s.version&&panel.isConnected&&state.trip?.id===tripId&&account.user?.id===actor&&state.tab==='ruta';
  const load=async()=>{
-  const v=++version,live=state.trip,index=live.stops.findIndex(s=>s.id===select.value),from=live.stops[index-1],to=live.stops[index];if(!from||!to)return;
-  const key=ttPairKey(from,to,routeProfile(live));body.textContent='Calculando alternativas y peajes…';
+  const v=++s.version,live=state.trip,index=live.stops.findIndex(stop=>stop.id===select.value),from=live.stops[index-1],to=live.stops[index];
+  if(!from||!to)return;
+  const key=ttPairKey(from,to,routeProfile(live));ttClearLegLayers(s);s.options=null;s.selected=null;s.from=from;s.to=to;body.textContent='Calculando alternativas y peajes…';
   try{
-   const [data]=await Promise.all([ttFetchAlternatives(live,from,to),frLoadCatalog()]);
-   if(v!==version||!body.isConnected||!$('#modal').open||state.trip?.id!==tripId||account.user?.id!==actor)return;
+   let request=s.cache.get(key);
+   if(!request){request=ttFetchAlternatives(live,from,to);s.cache.set(key,request)}
+   const [data]=await Promise.all([request,frLoadCatalog()]);
+   if(!active(v))return;
+   if(data.errors?.length)s.cache.delete(key);
    const cls=frVehicleClass(live);
-   for(const p of [...data.paid,...(data.free?[data.free]:[])]){try{p.budget=ttEstimateAlternative(live,from,to,p.route,cls)}catch(e){p.budget={totals:[],pending:true};console.warn('Alternative tariff',e)}}
-   const options=ttRankAlternatives(data.paid,data.free);body.innerHTML=ttAlternativeHTML(options,live,from,to,data.errors);
+   for(const p of [...data.paid,...(data.free?[data.free]:[])]){try{p.budget=ttEstimateAlternative(live,from,to,p.route,cls)}catch(e){p.budget={rows:[],totals:[],pending:true};console.warn('Alternative tariff',e)}p.fuel=ttAlternativeFuel(live,p.route)}
+   const options=ttRankAlternatives(data.paid,data.free);s.options=options;body.innerHTML=ttAlternativeHTML(options,live,from,to,data.errors||[]);
+   for(const card of body.querySelectorAll('[data-tt-preview]')){
+    const i=Number(card.dataset.ttPreview);
+    card.onpointerenter=e=>{if(e.pointerType==='mouse')ttFocusLegPreview(s,i,false,false,true)};
+    card.onpointerleave=()=>ttFocusLegPreview(s,s.selected,false,false,true);
+    card.onclick=e=>{if(!e.target.closest('[data-tt-leg-select]'))ttFocusLegPreview(s,i,true)};
+   }
    for(const button of body.querySelectorAll('[data-tt-leg-select]'))button.onclick=()=>accountTask(button,async()=>{
-    if(v!==version||!body.isConnected||!$('#modal').open||state.trip?.id!==tripId||account.user?.id!==actor||!ttAdjacentPair(state.trip,key))throw new Error('El trayecto ha cambiado. Abre de nuevo las alternativas.');
+    if(!active(v)||!ttAdjacentPair(state.trip,key))throw new Error('El trayecto ha cambiado. Abre de nuevo las alternativas.');
     const pair=ttAdjacentPair(state.trip,key);await ttSaveLegChoice(state.trip,pair.from,pair.to,options[Number(button.dataset.ttLegSelect)]);
    });
-  }catch(e){if(v===version&&body.isConnected)body.textContent=e.message||'No se pudieron calcular alternativas.'}
+   ttSyncLegPreview();
+  }catch(e){if(active(v)){s.cache.delete(key);body.textContent=e.message||'No se pudieron calcular alternativas.'}}
  };
- select.onchange=load;await load();
+ select.onchange=load;panel.querySelector('[data-tt-close]').focus({preventScroll:true});await load();
 }
-
 async function ttTokenForLeg(t,leg,i){
  if(leg.token)return leg.token;
  const from=t.stops[i],to=t.stops[i+1],policy=ttEffectivePolicy(t,from,to);

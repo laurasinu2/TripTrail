@@ -15,3 +15,22 @@ assert.equal(h.ttComparableCost(budget(10),{totals:[{currency:'CHF',min:5,max:5}
 assert.equal(h.ttRankAlternatives([fast],null)[1].distinct,false);
 assert.ok(fs.readFileSync('tools/package-pages.mjs','utf8').includes("'leg-choices.js'"));
 console.log('PASS: shared directed legs, canonical policy, pinned geometry, token isolation, price ranking, unavailable alternatives');
+
+const pricingCode=fs.readFileSync('leg-choices.js','utf8');
+const fuelCode=fs.readFileSync('app.js','utf8');
+const helpers=new Function(fuelCode.slice(fuelCode.indexOf('const FUEL_ROOF='),fuelCode.indexOf('function fuelEstimate('))+pricingCode.slice(pricingCode.indexOf('function ttBudgetRows('),pricingCode.indexOf('function ttComparableCost('))+';return {ttBudgetRows,ttAlternativeFuel,ttRoadBudget}')();
+const f=helpers.ttAlternativeFuel({car:{consumption:6,fuelPrice:2},people:[]},{distanceKm:100,durationSec:3600});
+assert.equal(f.cost,12);assert.equal(f.liters,6);
+assert.equal(helpers.ttAlternativeFuel({car:{consumption:6},people:[]},{distanceKm:100,durationSec:3600}),null);
+const r=helpers.ttRoadBudget({rows:[{min:10,max:15,currency:'EUR'},{min:40,max:40,currency:'CHF'}],pending:false},f);
+assert.deepEqual(r.totals,[{currency:'EUR',min:22,max:27},{currency:'CHF',min:40,max:40}]);
+assert.equal(helpers.ttRoadBudget({rows:[],pending:true},f).pending,true);
+assert.equal(helpers.ttBudgetRows([{min:null,max:null,currency:'EUR'}],false,true).pending,true);
+const vigCode=pricingCode.slice(pricingCode.indexOf('function ttIncrementalVignettes('),pricingCode.indexOf('function ttBudgetRows('));
+const vig=new Function('const ttSharedReusable=()=>null,ttValidLeg=()=>true,ttRequestMatches=(l,t,a,b)=>l.legKey===tollLegKey(a,b),tollLegKey=(a,b)=>JSON.stringify([a.id,b.id]); const vignettePlan=(t,legs)=>{const needed=legs.filter(l=>l.swiss);return needed.length?[{rule:{code:"CH"},name:"Viñeta de Suiza",price:t.owned?0:40,currency:"CHF",owned:!!t.owned}]:[]};'+vigCode+';return ttIncrementalVignettes')();
+const stops=[{id:'a'},{id:'b'},{id:'c'}],previous={legKey:'["a","b"]',swiss:true},trip={stops,routeCache:{legs:[previous]}};
+assert.equal(vig(trip,stops[1],stops[2],{swiss:true})[0].min,0);
+assert.equal(vig({...trip,routeCache:{legs:[{...previous,swiss:false}]}},stops[1],stops[2],{swiss:true})[0].min,40);
+assert.equal(vig({...trip,routeCache:null},stops[1],stops[2],{swiss:true})[0].min,null);
+assert.equal(vig({...trip,owned:true,routeCache:null},stops[1],stops[2],{swiss:true})[0].min,0);
+console.log('PASS: incoming-leg fuel, currency-safe road totals and incremental vignette attribution');

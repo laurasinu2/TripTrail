@@ -244,7 +244,7 @@ function setupRouteWorkspace(){
         points.push(...geometry);
       }
     }
-    if((fit||lastFit!==day)&&points.length){
+    if((typeof ttLegPanel==='undefined'||!ttLegPanel)&&(fit||lastFit!==day)&&points.length){
       const desktop=window.matchMedia?.('(min-width: 901px)').matches===true;
       const expanded=routeWorkspaceState.expanded;
       const left=expanded&&desktop&&routeWorkspaceState.infoOpen?drawer.offsetWidth+20:35;
@@ -356,6 +356,7 @@ function setupRouteWorkspace(){
 }
 const renderWithoutWorkspace=render;
 render=function(){
+  if(typeof ttCloseLegPanel==='function')ttCloseLegPanel(false);
   routeWorkspaceObserver?.disconnect();routeWorkspaceObserver=null;routeWorkspaceRefresh=null;
   cancelWorkspaceSearch();
   if(!state.trip||state.tab!=='ruta')Object.assign(routeWorkspaceState,{expanded:null,stopsOpen:true,infoOpen:false,day:'all',tripKey:null});

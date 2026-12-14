@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@v6
       - run: node tests/fr-tariffs.cjs
       - run: node tests/fr-stations-map.cjs
+      - run: node tests/leg-choices.cjs
       - run: node tools/package-pages.mjs
       - run: node tests/fr-tariffs-snapshots.cjs
 

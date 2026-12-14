@@ -57,7 +57,7 @@ async function requestTollPrices(){
  for(const [id,key] of [['toll-height','height'],['toll-weight','grossWeight'],['toll-axles','axleCount'],['toll-trailers','trailerCount']])if($('#'+id)?.value)vehicle[key]=Number($('#'+id).value);
  const frenchClass=typeof frVehicleClass==='function'?frVehicleClass():1;
  const results=[];
- for(let i=0;i<cache.legs.length;i++){if(account.user?.id!==actor||state.trip?.id!==t.id||routeSignature(state.trip)!==signature)return;const result=await travelAPI('osm-tolls',{token:cache.legs[i].token,vehicle,journey,departure:(stopScheduleKey(t.stops[i])||journey.start.slice(0,16))+':00'});results.push({...result,records:(result.records||[]).map(record=>({...record,legKey:cache.legs[i].legKey}))})}
+ for(let i=0;i<cache.legs.length;i++){if(account.user?.id!==actor||state.trip?.id!==t.id||routeSignature(state.trip)!==signature)return;const token=await ttTokenForLeg(t,cache.legs[i],i);if(account.user?.id!==actor||state.trip?.id!==t.id||routeSignature(state.trip)!==signature)return;const result=await travelAPI('osm-tolls',{token,vehicle,journey,departure:(stopScheduleKey(t.stops[i])||journey.start.slice(0,16))+':00'});results.push({...result,records:(result.records||[]).map(record=>({...record,legKey:cache.legs[i].legKey}))})}
  if(account.user?.id!==actor||state.trip?.id!==t.id||routeSignature(state.trip)!==signature)return;
  const expiry=Math.min(Date.now()+300000,...results.map(r=>Date.parse(r.expires_at)||Date.now()+60000));
  if(expiry<=Date.now()){results.forEach(r=>{delete r.records});throw new Error('El proveedor no permite conservar esta tarifa. Toll price unavailable.')}

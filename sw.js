@@ -1,5 +1,5 @@
-const CACHE='triptrail-v68';
-const CORE=['./','./index.html','./styles.css?v=68','./app.js?v=68','./accounts.js?v=68','./route-suggestions.js?v=68','./trip-cars.js?v=68','./expense-bills.js?v=68','./routing-options.js?v=68','./fr-tariffs.js?v=68','./fr-pdf-tariffs.js?v=68','./fr-stations-map.js?v=68','./europe-tolls.js?v=68','./leg-choices.js?v=68','./packing-items.js?v=68','./itinerary-times.js?v=68','./proposal-routing.js?v=68','./route-layout.js?v=68','./map-pois.js?v=68','./supabase-config.js?v=68','./manifest.webmanifest','./icon.svg','./assets/logo/logo.png'];
+const CACHE='triptrail-v69';
+const CORE=['./','./index.html','./styles.css?v=69','./app.js?v=69','./accounts.js?v=69','./route-suggestions.js?v=69','./trip-cars.js?v=69','./expense-bills.js?v=69','./routing-options.js?v=69','./fr-tariffs.js?v=69','./fr-pdf-tariffs.js?v=69','./fr-stations-map.js?v=69','./europe-tolls.js?v=69','./leg-choices.js?v=69','./packing-items.js?v=69','./itinerary-times.js?v=69','./proposal-routing.js?v=69','./route-layout.js?v=69','./map-pois.js?v=69','./supabase-config.js?v=69','./manifest.webmanifest','./icon.svg','./assets/logo/logo.png'];
 
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(CORE)).then(()=>self.skipWaiting()));

@@ -171,10 +171,10 @@ function ttMainRoads(route){
 }
 function ttAlternativeHTML(options,t,from,to,errors){
  const count=ttCommonCars(t,ttPairKey(from,to,routeProfile(t))).length;
- return '<p class="small muted">'+(count>1?'Se guardará el mismo recorrido para '+count+' coches que comparten estas dos paradas.':'Se guardará el recorrido de este tramo.')+' Los importes son estimaciones de peajes por coche, sin combustible. Las viñetas se recalculan para el viaje completo.</p>'+options.map((opt,i)=>{
+ return '<p class="small muted">'+(count>1?'Se guardará el mismo recorrido para '+count+' coches que comparten estas dos paradas.':'Se guardará el recorrido de este tramo.')+' Los importes son estimaciones de peajes por coche, sin combustible. Las viñetas se recalculan para el viaje completo. La elección se conserva aunque cambies los ajustes generales de peajes.</p>'+options.map((opt,i)=>{
   const p=opt.candidate,r=p?.route,label=opt.kind==='cheap'&&!opt.comparable?'Opción económica · coste sin confirmar':TT_LEG_LABELS[opt.kind];
   if(!p)return '<div class="tt-leg-option"><strong>'+esc(label)+'</strong><p class="small muted">No disponible para este trayecto.</p></div>';
-  const notes=[opt.kind==='cheap'&&!opt.distinct?'No se ha encontrado una alternativa más barata distinta.':opt.kind==='cheap'?'Menor coste medio entre las alternativas comparables, no mínimo garantizado.':'',opt.kind==='free'&&!r.confirmedTollFree?'ORS no confirma que esté libre de peajes.':opt.kind==='fast'&&!r.hasTolls?'No se han detectado peajes en la ruta permitida.':'',p.budget?.pending?'Coste parcial: faltan tarifas.':''].filter(Boolean).join(' ');
+  const notes=[opt.kind==='cheap'&&!opt.distinct?'No se ha encontrado una alternativa más barata distinta.':opt.kind==='cheap'&&!opt.comparable?'Comparación parcial; no se puede confirmar cuál cuesta menos.':opt.kind==='cheap'?'Menor coste medio entre las alternativas comparables, no mínimo garantizado.':'',opt.kind==='free'&&!r.confirmedTollFree?'ORS no confirma que esté libre de peajes.':opt.kind==='fast'&&!r.hasTolls?'No se han detectado peajes en la ruta permitida.':'',p.budget?.pending?'Coste parcial: faltan tarifas.':''].filter(Boolean).join(' ');
   return '<div class="tt-leg-option"><div class="tt-leg-option-head"><strong>'+esc(label)+'</strong><strong>'+esc(ttTollTotalText(p.budget))+'</strong></div><div class="row wrap"><span class="pill">'+esc(fmtDuration(r.durationSec))+'</span><span class="pill">'+esc(num(r.distanceKm))+' km</span></div>'+(ttMainRoads(r)?'<p class="small muted">'+esc(ttMainRoads(r))+'</p>':'')+(notes?'<p class="small muted">'+esc(notes)+'</p>':'')+(isTripAdmin(t)?'<button type="button" class="btn primary" data-tt-leg-select="'+i+'">Elegir esta ruta</button>':'')+'</div>';
  }).join('')+(errors.length?'<p class="small muted">Alguna consulta no está disponible. Se muestran las rutas obtenidas.</p>':'');
 }
@@ -195,10 +195,19 @@ async function ttOpenLegChoices(toId=null){
    for(const p of [...data.paid,...(data.free?[data.free]:[])]){try{p.budget=ttEstimateAlternative(live,from,to,p.route,cls)}catch(e){p.budget={totals:[],pending:true};console.warn('Alternative tariff',e)}}
    const options=ttRankAlternatives(data.paid,data.free);body.innerHTML=ttAlternativeHTML(options,live,from,to,data.errors);
    for(const button of body.querySelectorAll('[data-tt-leg-select]'))button.onclick=()=>accountTask(button,async()=>{
-    if(state.trip?.id!==tripId||account.user?.id!==actor||!ttAdjacentPair(state.trip,key))throw new Error('El trayecto ha cambiado. Abre de nuevo las alternativas.');
+    if(v!==version||!body.isConnected||!$('#modal').open||state.trip?.id!==tripId||account.user?.id!==actor||!ttAdjacentPair(state.trip,key))throw new Error('El trayecto ha cambiado. Abre de nuevo las alternativas.');
     const pair=ttAdjacentPair(state.trip,key);await ttSaveLegChoice(state.trip,pair.from,pair.to,options[Number(button.dataset.ttLegSelect)]);
    });
   }catch(e){if(v===version&&body.isConnected)body.textContent=e.message||'No se pudieron calcular alternativas.'}
  };
  select.onchange=load;await load();
+}
+
+async function ttTokenForLeg(t,leg,i){
+ if(leg.token)return leg.token;
+ const from=t.stops[i],to=t.stops[i+1],policy=ttEffectivePolicy(t,from,to);
+ const data=await travelAPI('route',{tripId:t.id,coordinates:[[Number(from.lng),Number(from.lat)],[Number(to.lng),Number(to.lat)]],profile:routeProfile(t),avoidTolls:!policy.allowed,avoidMotorways:policy.motorways,alternatives:policy.choice?.alternatives===true});
+ const found=(data.routes||[]).flatMap(r=>r.legs||[r]).find(r=>ttSameGeometry(r.geometry,leg.geometry));
+ if(!found?.token)throw new Error('No se puede consultar el precio OSM de este recorrido guardado sin modificar su geometría. Las estimaciones locales siguen disponibles.');
+ return found.token;
 }

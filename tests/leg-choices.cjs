@@ -1,0 +1,17 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const h=new Function("const state={trips:[]};const groupCars=id=>state.trips.filter(t=>t.group==='g').map(t=>({trip_id:t.id}));const tripGroup=()=> 'a';const routeProfile=t=>t?.tollOptions?.profile||'driving-car';const baseTollAllowed=t=>t.tollOptions?.mode==='all';const tollValidCoord=p=>p?.length===2&&p.every(Number.isFinite);const tollLegKey=(a,b)=>JSON.stringify([a.id,b.id]);const structuredClone=x=>JSON.parse(JSON.stringify(x));const routeSignature=t=>ttRequestKey(t,t.stops[0],t.stops[1]);"+fs.readFileSync('leg-choices.js','utf8')+";return {state,ttPairKey,ttCommonCars,ttEffectivePolicy,ttRequestKey,ttSharedReusable,ttInstallChoice,ttCacheAligned,ttRankAlternatives,ttComparableCost}")();
+const a={id:'a',group:'g',stops:[{id:'p',lat:42,lng:2},{id:'q',lat:45,lng:5}],tollOptions:{mode:'all'}},b={id:'b',group:'g',stops:[{id:'x',lat:42,lng:2},{id:'y',lat:45,lng:5}],tollOptions:{mode:'avoid'}},c={id:'c',group:'g',stops:[{id:'x',lat:42,lng:2},{id:'z',lat:44,lng:3},{id:'y',lat:45,lng:5}]};h.state.trips=[a,b,c];
+const route={geometry:[[2,42],[3,43],[5,45]],distanceKm:400,durationSec:15000,hasTolls:true,tollSections:[],token:'private',tripId:'a'};a.routeLegCache=[{...route,requestKey:h.ttRequestKey(a,...a.stops)}];
+const key=h.ttPairKey(...a.stops),shared=h.ttSharedReusable(b,...b.stops),choice={id:'choice',selectedAt:1,kind:'free',allowed:false,motorways:false,route:{...route,geometry:[[2,42],[4,43],[5,45]],token:undefined,tripId:undefined}};
+assert.equal(h.ttPairKey(...b.stops),key);assert.notEqual(h.ttPairKey(...a.stops.slice().reverse()),key);assert.equal(h.ttCommonCars(a,key).length,2);
+assert.equal(h.ttEffectivePolicy(b,...b.stops).allowed,true);assert.equal(shared.geometry[1][0],3);assert.equal(shared.token,undefined);
+assert.equal(h.ttInstallChoice(b,key,choice),true);assert.equal(h.ttSharedReusable(a,...a.stops).geometry[1][0],4);assert.equal(h.ttEffectivePolicy(a,...a.stops).allowed,false);assert.equal(h.ttCacheAligned(b),true);
+assert.equal(h.ttInstallChoice(c,key,choice),false);
+assert.equal(JSON.parse(h.ttRequestKey(b,...b.stops))[7],'choice');
+const budget=n=>({totals:[{currency:'EUR',min:n,max:n}],pending:false}),fast={route,budget:budget(30)},cheap={route:{...route,durationSec:16000,geometry:choice.route.geometry},budget:budget(12)};
+assert.equal(h.ttRankAlternatives([fast,cheap],null)[0].candidate,fast);assert.equal(h.ttRankAlternatives([fast,cheap],null)[1].candidate,cheap);
+assert.equal(h.ttComparableCost(budget(10),{...budget(1),pending:true}),null);
+assert.equal(h.ttComparableCost(budget(10),{totals:[{currency:'CHF',min:5,max:5}],pending:false}),null);
+assert.equal(h.ttRankAlternatives([fast],null)[1].distinct,false);
+assert.ok(fs.readFileSync('tools/package-pages.mjs','utf8').includes("'leg-choices.js'"));
+console.log('PASS: shared directed legs, canonical policy, pinned geometry, token isolation, price ranking, unavailable alternatives');

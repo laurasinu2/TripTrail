@@ -435,7 +435,7 @@ async function initMap(){
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'}).addTo(state.map);
   const pts=[];
   state.trip.stops.forEach((s,i)=>{if(Number.isFinite(Number(s.lat))&&Number.isFinite(Number(s.lng))){const icon=L.divIcon({className:'',html:`<div class="map-pin${typeof routeAccountColor==='function'&&isShared()?' account-pin':''}" style="--author-color:${typeof routeAccountColor==='function'?routeAccountColor(s.createdBy):'var(--brand)'}">${stopMarkerContent(s,i+1)}</div>`,iconSize:[42,42],iconAnchor:[21,38]});const m=L.marker([s.lat,s.lng],{icon}).addTo(state.map).bindPopup(()=>typeof stopNavigationPopup==='function'?stopNavigationPopup(s):`<strong>${esc(s.name)}</strong><br>${esc(s.type)}`);pts.push([s.lat,s.lng]);m._ttStopId=s.id;state.markers.push(m)}});
-  const cached=state.trip.routeCache?.signature===routeSignature(state.trip)?state.trip.routeCache:null;
+  const cached=state.trip.routeCache?.signature===routeSignature(state.trip)&&(typeof ttCacheAligned!=='function'||ttCacheAligned(state.trip))?state.trip.routeCache:null;
   if(cached?.geometry?.length>1) drawRoadGeometry(cached.geometry);
   else if(pts.length>1)state.map.fitBounds(pts,{padding:[35,35]});
   else if(pts.length===1)state.map.setView(pts[0],12);

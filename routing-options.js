@@ -9,26 +9,27 @@ async function travelAPI(action,details={},signal){
 }
 function tollMode(t=state.trip){return ['avoid','all','custom'].includes(t?.tollOptions?.mode)?t.tollOptions.mode:'avoid'}
 function tollLegKey(from,to){return JSON.stringify([from.id,to.id])}
-function tollAllowed(t,from,to){return tollMode(t)==='all'||tollMode(t)==='custom'&&t.tollOptions?.legs?.[tollLegKey(from,to)]===true}
+function baseTollAllowed(t,from,to){return tollMode(t)==='all'||tollMode(t)==='custom'&&t.tollOptions?.legs?.[tollLegKey(from,to)]===true}
+function tollAllowed(t,from,to){return typeof ttEffectivePolicy==='function'?ttEffectivePolicy(t,from,to).allowed:baseTollAllowed(t,from,to)}
 function routeProfile(t=state.trip){return ['driving-car','foot-walking','cycling-regular'].includes(t?.tollOptions?.profile)?t.tollOptions.profile:'driving-car'}
 const signatureWithoutOptions=routeSignature;
-routeSignature=function(t=state.trip){return signatureWithoutOptions(t)+'|'+JSON.stringify({engine:'ors-v2',profile:routeProfile(t),mode:tollMode(t),motorways:t?.tollOptions?.avoidMotorways===true,legs:(t?.stops||[]).slice(1).map((to,i)=>[tollLegKey(t.stops[i],to),tollAllowed(t,t.stops[i],to)])})};
+routeSignature=function(t=state.trip){return signatureWithoutOptions(t)+'|'+JSON.stringify({engine:'ors-v2',profile:routeProfile(t),mode:tollMode(t),motorways:t?.tollOptions?.avoidMotorways===true,legs:(t?.stops||[]).slice(1).map((to,i)=>[tollLegKey(t.stops[i],to),tollAllowed(t,t.stops[i],to),...(typeof ttEffectivePolicy==='function'?[ttEffectivePolicy(t,t.stops[i],to).motorways,ttEffectivePolicy(t,t.stops[i],to).choice?.id||null]:[])])})};
 function stripOldPricing(t){if(t?.routeCache&&(t.routeCache.provider!=='ors'||t.routeCache.tolls||t.routeCache.passes))t.routeCache=null;return t}
 fetchRoadRoute=async function(t=state.trip,{force=false}={}){
  sortStopsBySchedule(t);stripOldPricing(t);if((t?.stops||[]).length<2)return null;
- const signature=routeSignature(t);if(!force&&t.routeCache?.signature===signature&&t.routeCache.geometry?.length>1){if(typeof applyRouteTimings==='function')applyRouteTimings(t);return t.routeCache;}
+ const signature=routeSignature(t);if(!force&&t.routeCache?.signature===signature&&t.routeCache.geometry?.length>1&&(typeof ttCacheAligned!=='function'||ttCacheAligned(t))){if(typeof applyRouteTimings==='function')applyRouteTimings(t);return t.routeCache;}
  const key=t.id+'|'+signature;if(routeRequests.has(key))return routeRequests.get(key);
  const task=(async()=>{
   const stops=structuredClone(t.stops),legs=[],actor=account.user?.id;
-  const requestKey=i=>JSON.stringify([stops[i-1].lat,stops[i-1].lng,stops[i].lat,stops[i].lng,routeProfile(t),tollAllowed(t,stops[i-1],stops[i]),t.tollOptions?.avoidMotorways===true]);
-  const reusable=i=>!force?[...(t.routeCache?.legs||[]),...(t.routeLegCache||[])].find(l=>l.requestKey===requestKey(i)):null;
+  const requestKey=i=>ttRequestKey(t,stops[i-1],stops[i]);
+  const reusable=i=>ttSharedReusable(t,stops[i-1],stops[i])||(!force?[...(t.routeCache?.legs||[]),...(t.routeLegCache||[])].find(l=>ttRequestMatches(l,t,stops[i-1],stops[i])):null);
   // Batch adjacent legs with the same policy into one ORS multi-stop request.
   for(let i=1;i<stops.length;){
    if(routeSignature(t)!==signature||account.user?.id!==actor)return null;
    const existing=reusable(i);if(existing){legs.push({...existing,legKey:tollLegKey(stops[i-1],stops[i])});i++;continue}
-   const allowed=tollAllowed(t,stops[i-1],stops[i]);let end=i;
-   while(end+1<stops.length&&end-i<48&&!reusable(end+1)&&tollAllowed(t,stops[end],stops[end+1])===allowed)end++;
-   const data=await travelAPI('route',{tripId:t.id,coordinates:stops.slice(i-1,end+1).map(s=>[Number(s.lng),Number(s.lat)]),profile:routeProfile(t),avoidTolls:!allowed,avoidMotorways:t.tollOptions?.avoidMotorways===true});
+   const policy=ttEffectivePolicy(t,stops[i-1],stops[i]),allowed=policy.allowed;let end=i;
+   while(!ttHasCommonLeg(t,stops[i-1],stops[i])&&end+1<stops.length&&end-i<48&&!ttHasCommonLeg(t,stops[end],stops[end+1])&&!reusable(end+1)&&tollAllowed(t,stops[end],stops[end+1])===allowed&&ttEffectivePolicy(t,stops[end],stops[end+1]).motorways===policy.motorways)end++;
+   const data=await travelAPI('route',{tripId:t.id,coordinates:stops.slice(i-1,end+1).map(s=>[Number(s.lng),Number(s.lat)]),profile:routeProfile(t),avoidTolls:!allowed,avoidMotorways:policy.motorways});
    const returned=data.routes[0].legs||[data.routes[0]];if(returned.length!==end-i+1)throw new Error('ORS no devolvi\u00f3 todos los tramos.');
    returned.forEach((leg,j)=>legs.push({...leg,legKey:tollLegKey(stops[i+j-1],stops[i+j]),requestKey:requestKey(i+j)}));i=end+1;
   }
@@ -274,12 +275,12 @@ const actionWithoutTravel=handleAction;
 handleAction=async function(d){
  if(!['apply-toll-options','price-tolls','free-route','route-alternatives','travel-usage','fr-tariff-lookup','fr-tariff-calculate','toll-breakdown'].includes(d.act))return actionWithoutTravel(d);
  if(d.act==='toll-breakdown')return ttOpenTollBreakdown();
+ if(d.act==='route-alternatives')return ttOpenLegChoices(d.id||null);
  return accountTask($(`[data-act="${d.act}"]`),async()=>{
   if(d.act==='fr-tariff-lookup')return openFrenchTariffCatalog();
   if(d.act==='fr-tariff-calculate'){const t=state.trip;if(t.routeCache?.signature!==routeSignature(t))throw new Error('Recalcula Carreteras primero.');await frRefreshEstimate(t,currentQuote(t)?.records||[],frVehicleClass(t));if(state.trip?.id===t.id)render();return}
   if(d.act==='travel-usage')return showTravelUsage();
   if(d.act==='price-tolls')return requestTollPrices();
-  if(d.act==='route-alternatives')return openRouteAlternatives();
   if(!isTripAdmin())throw new Error('Solo el admin puede cambiar la ruta.');
   const t=state.trip,previous=structuredClone(t),legs={};$$('[data-toll-leg]').forEach(input=>{if(input.checked)legs[input.dataset.tollLeg]=true});
   t.tollOptions={mode:d.act==='free-route'?'avoid':$('[data-toll-mode]:checked')?.dataset.tollMode||'avoid',legs,profile:$('#route-profile')?.value||'driving-car',avoidMotorways:$('#route-motorways')?.checked===true};
@@ -287,16 +288,7 @@ handleAction=async function(d){
   try{await saveTrip()}catch(error){if(state.trip===t)Object.assign(t,previous);throw error}if(state.trip?.id===t.id)render();
  });
 };
-async function openRouteAlternatives(){
- const t=state.trip;if(t.stops.length<2)throw new Error('A\u00f1ade dos paradas.');
- const a=modal('Alternativas ORS',`<label class="field">Tramo<select id="alternative-leg">${t.stops.slice(1).map((to,i)=>`<option value="${i}">${esc(t.stops[i].name)} \u2192 ${esc(to.name)}</option>`).join('')}</select></label><button class="btn" id="load-alternatives">Calcular alternativas</button><div id="alternatives-list"></div>`,[{id:'close',label:'Cerrar'}]);a.close.onclick=closeModal;
- $('#load-alternatives').onclick=e=>accountTask(e.currentTarget,async()=>{
-  const i=Number($('#alternative-leg').value),from=t.stops[i],to=t.stops[i+1],data=await travelAPI('route',{tripId:t.id,coordinates:[[Number(from.lng),Number(from.lat)],[Number(to.lng),Number(to.lat)]],profile:routeProfile(t),avoidTolls:!tollAllowed(t,from,to),avoidMotorways:t.tollOptions?.avoidMotorways===true,alternatives:true});
-  if(state.trip?.id!==t.id||!$('#alternatives-list'))return;
-  $('#alternatives-list').innerHTML=data.routes.map((r,j)=>`<button class="item" data-alternative="${j}">ORS ${j+1}: ${num(r.distanceKm)} km \u00b7 ${fmtDuration(r.durationSec)} \u00b7 ${r.hasTolls?'Con peajes':'Sin peajes detectados'}</button>`).join('');
-  $$('[data-alternative]').forEach(button=>button.onclick=()=>{const r=data.routes[Number(button.dataset.alternative)];if(state.map){drawRoadGeometry(r.geometry.map(([lng,lat])=>[lat,lng]));drawTollMapMarkers(state.map,t,{...r,legKey:tollLegKey(from,to)})}const advice=$('.map-toll-advice');if(advice)advice.textContent='Alternativa ORS en previsualizaci\u00f3n. Toll price unavailable. Recalcula para volver a la ruta guardada.';closeModal();const status=$('#routeStatus');if(status)status.textContent=`Previsualizaci\u00f3n ORS: ${num(r.distanceKm)} km \u00b7 ${fmtDuration(r.durationSec)}. Itinerario guardado sin cambios.`});
- });
-}
+async function openRouteAlternatives(){return ttOpenLegChoices()}
 const mapWithoutTravel=initMap;
 initMap=async function(){const element=$('#map'),tripId=state.trip?.id;await mapWithoutTravel();if(!state.map||$('#map')!==element||!element?.isConnected||state.trip?.id!==tripId)return;drawTollMapMarkers(state.map,state.trip)};
 recalculateRoadRoute=async function(force=false){const t=state.trip;if(t.stops.length<2)return;const signature=routeSignature(t),status=$('#routeStatus');if(status)status.textContent='Calculando ruta ORS\u2026';try{await fetchRoadRoute(t,{force});if(state.trip?.id===t.id&&routeSignature(state.trip)===signature)render()}catch(error){if(state.trip?.id!==t.id||routeSignature(state.trip)!==signature)return;if(status?.isConnected){status.className='route-status warn';status.textContent=error.message}const advice=$('.map-toll-advice');if(advice)advice.textContent='No hay una ruta ORS actualizada. El mapa y las paradas siguen disponibles.'}};

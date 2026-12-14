@@ -1,0 +1,204 @@
+// A directed A -> B choice is independent of stop UUIDs and the other stops in a car.
+function ttPairKey(from,to,profile='driving-car'){
+ if(!from||!to||[from.lat,from.lng,to.lat,to.lng].some(v=>v==null||v===''||!Number.isFinite(Number(v))))return null;
+ return JSON.stringify([profile,...[from.lat,from.lng,to.lat,to.lng].map(v=>Math.round(Number(v)*1e6)/1e6)]);
+}
+function ttAdjacentPair(t,key){
+ for(let i=1;i<(t?.stops||[]).length;i++)if(ttPairKey(t.stops[i-1],t.stops[i],routeProfile(t))===key)return {from:t.stops[i-1],to:t.stops[i],i};
+ return null;
+}
+function ttCommonCars(t,key){
+ if(!t||!key)return [];
+ const group=typeof groupCars==='function'?groupCars(t.id):[],root=typeof tripGroup==='function'?tripGroup(t.id):t.id;
+ const ids=[...new Set([t.id,...group.map(c=>c.trip_id)])].sort((a,b)=>Number(b===root)-Number(a===root)||String(a).localeCompare(String(b)));
+ return ids.map(id=>id===t.id?t:state.trips.find(s=>s.id===id)).filter(s=>s&&ttAdjacentPair(s,key));
+}
+function ttValidLeg(l){return !!l&&Array.isArray(l.geometry)&&l.geometry.length>=2&&l.geometry.every(tollValidCoord)&&Number.isFinite(l.distanceKm)&&l.distanceKm>=0&&Number.isFinite(l.durationSec)&&l.durationSec>=0}
+function ttChoice(t,from,to){
+ const key=ttPairKey(from,to,routeProfile(t));if(!key)return null;
+ const choices=ttCommonCars(t,key).map(c=>c.routeChoices?.[key]).filter(c=>c&&typeof c.id==='string'&&ttValidLeg(c.route)&&typeof c.allowed==='boolean');
+ choices.sort((a,b)=>(Number(b.selectedAt)||0)-(Number(a.selectedAt)||0)||b.id.localeCompare(a.id));
+ return choices[0]||null;
+}
+function ttEffectivePolicy(t,from,to){
+ const choice=ttChoice(t,from,to);if(choice)return {allowed:choice.allowed,motorways:choice.motorways===true,choice};
+ const key=ttPairKey(from,to,routeProfile(t)),cars=ttCommonCars(t,key),canonical=cars[0]||t,pair=ttAdjacentPair(canonical,key)||{from,to};
+ // The first car's default policy is used on shared legs. Explicit choices override it.
+ return {allowed:baseTollAllowed(canonical,pair.from,pair.to),motorways:canonical.tollOptions?.avoidMotorways===true,choice:null};
+}
+function ttRequestKey(t,from,to){
+ const p=ttEffectivePolicy(t,from,to),values=[from.lat,from.lng,to.lat,to.lng,routeProfile(t),p.allowed,p.motorways];
+ if(p.choice)values.push(p.choice.id);
+ return JSON.stringify(values);
+}
+function ttSameGeometry(a,b){
+ return !!a&&!!b&&a.length===b.length&&a.every((p,i)=>p[0]===b[i]?.[0]&&p[1]===b[i]?.[1]);
+}
+function ttRequestMatches(l,t,from,to){
+ try{
+  const a=JSON.parse(l.requestKey),b=JSON.parse(ttRequestKey(t,from,to));
+  return a.length===b.length&&a.slice(0,4).every((v,i)=>Math.round(Number(v)*1e6)===Math.round(Number(b[i])*1e6))&&a.slice(4).every((v,i)=>v===b[i+4]);
+ }catch{return false}
+}
+function ttCopyLeg(l,t,from,to,foreign=false){
+ const result={...structuredClone(l),legKey:tollLegKey(from,to),requestKey:ttRequestKey(t,from,to)};
+ if(foreign||result.tripId&&result.tripId!==t.id){delete result.token;delete result.tripId}
+ return result;
+}
+function ttSharedReusable(t,from,to){
+ const policy=ttEffectivePolicy(t,from,to),key=ttPairKey(from,to,routeProfile(t)),cars=ttCommonCars(t,key);
+ if(policy.choice){
+  // Use only an own token attached to precisely the chosen geometry; the geometry itself is pinned.
+  const own=[...(t.routeCache?.legs||[]),...(t.routeLegCache||[])].find(l=>ttRequestMatches(l,t,from,to)&&ttSameGeometry(l.geometry,policy.choice.route.geometry));
+  return ttCopyLeg(own||policy.choice.route,t,from,to,!own);
+ }
+ if(cars.length<2)return null;
+ for(const car of cars){
+  const leg=[...(car.routeCache?.legs||[]),...(car.routeLegCache||[])].find(l=>ttValidLeg(l)&&ttRequestMatches(l,t,from,to));
+  if(leg)return ttCopyLeg(leg,t,from,to,car.id!==t.id);
+ }
+ return null;
+}
+function ttHasCommonLeg(t,from,to){return ttCommonCars(t,ttPairKey(from,to,routeProfile(t))).length>1}
+function ttCacheAligned(t){
+ const legs=t.routeCache?.legs||[];
+ for(let i=1;i<t.stops.length;i++){
+  const from=t.stops[i-1],to=t.stops[i],shared=ttSharedReusable(t,from,to);
+  if(shared&&!ttSameGeometry(legs[i-1]?.geometry,shared.geometry))return false;
+ }
+ return true;
+}
+function ttBuildStoredCache(t){
+ const legs=[];
+ for(let i=1;i<t.stops.length;i++){
+  const from=t.stops[i-1],to=t.stops[i],l=ttSharedReusable(t,from,to)||[...(t.routeCache?.legs||[]),...(t.routeLegCache||[])].find(l=>ttValidLeg(l)&&ttRequestMatches(l,t,from,to));
+  if(!l)return null;
+  legs.push(ttCopyLeg(l,t,from,to));
+ }
+ if(!legs.length)return null;
+ return {provider:'ors',signature:routeSignature(t),geometry:legs.flatMap(l=>l.geometry.map(([lng,lat])=>[lat,lng])),legs,distanceKm:legs.reduce((s,l)=>s+l.distanceKm,0),durationSec:legs.reduce((s,l)=>s+l.durationSec,0),hasTolls:legs.some(l=>l.hasTolls),confirmedTollFree:legs.every(l=>l.confirmedTollFree),updatedAt:Date.now()};
+}
+function ttInstallChoice(t,key,choice,ownLeg=null){
+ const pair=ttAdjacentPair(t,key);if(!pair)return false;
+ t.routeChoices={...(t.routeChoices||{}),[key]:structuredClone(choice)};
+ const previous=[...(t.routeCache?.legs||[]),...(t.routeLegCache||[])];
+ const selected=ttCopyLeg(ownLeg||choice.route,t,pair.from,pair.to,!ownLeg);
+ t.routeLegCache=[selected,...previous.filter(l=>l.legKey!==selected.legKey)];
+ t.routeCache=null;
+ const cache=ttBuildStoredCache(t);
+ if(cache){t.routeCache=cache;t.routeLegCache=cache.legs;cache.legs.forEach((l,i)=>{t.stops[i+1].routeKmFromPrevious=l.distanceKm;t.stops[i+1].routeDurationFromPrevious=l.durationSec})}
+ else{pair.to.routeKmFromPrevious=selected.distanceKm;pair.to.routeDurationFromPrevious=selected.durationSec}
+ if(typeof applyRouteTimings==='function')applyRouteTimings(t);
+ return true;
+}
+const TT_LEG_LABELS={fast:'Más rápida · peajes permitidos',cheap:'Más barata · peajes permitidos',free:'Más rápida · evitar peajes'};
+function ttLegPreviewTrip(t,from,to,route){
+ // Standalone cost estimate; the same vignette is not charged twice in the full trip budget.
+ const temp={...t,stops:[structuredClone(from),structuredClone(to)],routeChoices:{},routeCache:null,routeLegCache:[]};
+ const leg={...route,legKey:tollLegKey(from,to)};
+ temp.routeCache={signature:routeSignature(temp),legs:[leg],hasTolls:leg.hasTolls,confirmedTollFree:leg.confirmedTollFree};
+ return {temp,leg};
+}
+function ttEstimateAlternative(t,from,to,route,vehicleClass){
+ const {temp,leg}=ttLegPreviewTrip(t,from,to,route);
+ const q=ttTollAugment(frOfficialRoute(temp,[leg],frOfficialGroups(),[...frCatalog.tables.values()],vehicleClass),temp,[leg]);
+ const budget=ttTollBreakdown(temp,q);
+ // Some unpriced alternatives have no tolls detected but lack complete metadata. Never rank them as zero.
+ return budget;
+}
+function ttComparableCost(a,b){
+ if(!a||!b||a.pending||b.pending||!a.totals.length||!b.totals.length)return null;
+ const aa=[...a.totals].sort((x,y)=>x.currency.localeCompare(y.currency)),bb=[...b.totals].sort((x,y)=>x.currency.localeCompare(y.currency));
+ if(aa.length!==bb.length||aa.some((x,i)=>x.currency!==bb[i].currency))return null;
+ // Compare per currency, with no arbitrary exchange rate; do not rank conflicting currency amounts.
+ const signs=aa.map((x,i)=>Math.sign((x.min+x.max)-(bb[i].min+bb[i].max)));
+ if(signs.some(x=>x<0)&&signs.some(x=>x>0))return null;
+ return signs.find(x=>x!==0)||0;
+}
+function ttRankAlternatives(paid,free){
+ const valid=paid.filter(p=>ttValidLeg(p.route)).sort((a,b)=>a.route.durationSec-b.route.durationSec);
+ const withTolls=valid.filter(p=>p.route.hasTolls===true),pool=withTolls.length?withTolls:valid,fast=pool[0]||null;
+ let cheap=fast,comparable=!!fast&&!fast.budget?.pending;
+ for(const p of pool){const cmp=ttComparableCost(p.budget,cheap?.budget);if(cmp===null){comparable=false;continue}if(cmp<0)cheap=p}
+ const other=pool.some(p=>fast&&!ttSameGeometry(p.route.geometry,fast.route.geometry));
+ return [{kind:'fast',candidate:fast},{kind:'cheap',candidate:cheap,comparable,distinct:other&&!!cheap&&!!fast&&!ttSameGeometry(cheap.route.geometry,fast.route.geometry)},{kind:'free',candidate:free||null}];
+}
+const ttAlternativeRequests=new Map();
+async function ttFetchAlternatives(t,from,to){
+ const key=ttPairKey(from,to,routeProfile(t))+'|'+t.id+'|'+account.user?.id,existing=ttAlternativeRequests.get(key);
+ if(existing)return existing;
+ const task=(async()=>{
+  const base={tripId:t.id,coordinates:[[Number(from.lng),Number(from.lat)],[Number(to.lng),Number(to.lat)]],profile:'driving-car'};
+  const run=async(avoidTolls,avoidMotorways,alternatives=false)=>{const data=await travelAPI('route',{...base,avoidTolls,avoidMotorways,alternatives});return (data.routes||[]).map(route=>({route,allowed:!avoidTolls,motorways:avoidMotorways,alternatives}))};
+  const errors=[];
+  const request=async(...args)=>{try{return await run(...args)}catch(e){errors.push(e.message||'Ruta no disponible');return []}};
+  const direct=tollDistanceM(base.coordinates[0],base.coordinates[1])/1000;
+  let [paid,free]=await Promise.all([request(false,false,false),request(true,false,false)]);
+  if(direct<=100&&(!paid.length||paid[0].route.distanceKm<=100))paid.push(...await request(false,false,true));
+  // Long routes cannot use the hosted alternatives algorithm. Compare a different policy as a candidate.
+  if(paid.length<2||!paid.some((p,i)=>i&&!ttSameGeometry(p.route.geometry,paid[0].route.geometry)))paid.push(...await request(false,true,false));
+  const distinct=[];for(const p of paid)if(!distinct.some(x=>ttSameGeometry(x.route.geometry,p.route.geometry)))distinct.push(p);
+  return {paid:distinct,free:free.sort((a,b)=>a.route.durationSec-b.route.durationSec)[0]||null,errors};
+ })();ttAlternativeRequests.set(key,task);try{return await task}finally{ttAlternativeRequests.delete(key)}
+}
+async function ttSaveLegChoice(t,from,to,option){
+ if(!isTripAdmin(t)||routeProfile(t)!=='driving-car')throw new Error('Solo el admin puede escoger la ruta de los coches.');
+ const key=ttPairKey(from,to,routeProfile(t)),candidate=option.candidate;if(!candidate||!ttValidLeg(candidate.route))throw new Error('Ruta no disponible.');
+ const targets=ttCommonCars(t,key),route=structuredClone(candidate.route);delete route.token;delete route.tripId;delete route.requestKey;delete route.legKey;
+ const choice={id:uid(),selectedAt:Date.now(),kind:option.kind,allowed:candidate.allowed,motorways:candidate.motorways,alternatives:candidate.alternatives,route};
+ const actor=account.user?.id,tripId=t.id,failed=[];
+ // Use the ordinary revision-checked trip write. Other cars' expenses and membership are untouched.
+ ttInstallChoice(t,key,choice,candidate.route);
+ if(typeof routeQuotes!=='undefined')routeQuotes.clear();if(typeof frRouteQuotes!=='undefined')frRouteQuotes.clear();
+ try{await saveTrip()}catch(error){throw error}
+ for(const original of targets.filter(x=>x.id!==tripId)){
+  if(account.user?.id!==actor||state.trip?.id!==tripId){failed.push(carName(original.id));continue}
+  try{
+   const remote=account.trips.get(original.id);
+   if(!remote||remote.admin_id!==actor)throw new Error('Sin permisos');
+   const copy={...structuredClone(remote.data),id:remote.id,expenses:structuredClone(remote.expenses),attachmentIds:[]};
+   if(!ttInstallChoice(copy,key,choice))throw new Error('Las paradas han cambiado');
+   await checked(account.client.rpc('tt_save_trip',{t:copy.id,expected_revision:remote.revision,trip_data:cloudData(copy),expenses:[],removed_ids:[]}));
+  }catch(e){failed.push(carName(original.id)+': '+e.message)}
+ }
+ if(targets.length>1&&account.user?.id===actor)await refreshShared();
+ if(state.trip?.id===tripId){closeModal();render()}
+ if(failed.length)alert('Ruta guardada en el coche actual. No se pudo actualizar: '+failed.join('; ')+'. Actualiza el viaje y vuelve a elegir si es necesario.');
+}
+function ttMainRoads(route){
+ const names=[...new Set((route.segments||[]).flatMap(s=>(s.steps||[]).map(x=>String(x.name||'').trim())).filter(s=>/\b(?:A|AP|E|N|D|SS|SR|RN)\s*[- ]?\d+\b/i.test(s)))];
+ return names.slice(0,5).join(' · ');
+}
+function ttAlternativeHTML(options,t,from,to,errors){
+ const count=ttCommonCars(t,ttPairKey(from,to,routeProfile(t))).length;
+ return '<p class="small muted">'+(count>1?'Se guardará el mismo recorrido para '+count+' coches que comparten estas dos paradas.':'Se guardará el recorrido de este tramo.')+' Los importes son estimaciones de peajes por coche, sin combustible. Las viñetas se recalculan para el viaje completo.</p>'+options.map((opt,i)=>{
+  const p=opt.candidate,r=p?.route,label=opt.kind==='cheap'&&!opt.comparable?'Opción económica · coste sin confirmar':TT_LEG_LABELS[opt.kind];
+  if(!p)return '<div class="tt-leg-option"><strong>'+esc(label)+'</strong><p class="small muted">No disponible para este trayecto.</p></div>';
+  const notes=[opt.kind==='cheap'&&!opt.distinct?'No se ha encontrado una alternativa más barata distinta.':opt.kind==='cheap'?'Menor coste medio entre las alternativas comparables, no mínimo garantizado.':'',opt.kind==='free'&&!r.confirmedTollFree?'ORS no confirma que esté libre de peajes.':opt.kind==='fast'&&!r.hasTolls?'No se han detectado peajes en la ruta permitida.':'',p.budget?.pending?'Coste parcial: faltan tarifas.':''].filter(Boolean).join(' ');
+  return '<div class="tt-leg-option"><div class="tt-leg-option-head"><strong>'+esc(label)+'</strong><strong>'+esc(ttTollTotalText(p.budget))+'</strong></div><div class="row wrap"><span class="pill">'+esc(fmtDuration(r.durationSec))+'</span><span class="pill">'+esc(num(r.distanceKm))+' km</span></div>'+(ttMainRoads(r)?'<p class="small muted">'+esc(ttMainRoads(r))+'</p>':'')+(notes?'<p class="small muted">'+esc(notes)+'</p>':'')+(isTripAdmin(t)?'<button type="button" class="btn primary" data-tt-leg-select="'+i+'">Elegir esta ruta</button>':'')+'</div>';
+ }).join('')+(errors.length?'<p class="small muted">Alguna consulta no está disponible. Se muestran las rutas obtenidas.</p>':'');
+}
+async function ttOpenLegChoices(toId=null){
+ const t=state.trip;if(!t||t.stops.length<2)return;
+ if(routeProfile(t)!=='driving-car')return alert('Las alternativas de peajes están disponibles para rutas en coche.');
+ const actor=account.user?.id,tripId=t.id;
+ const a=modal('Elegir ruta entre paradas','<label class="field">Trayecto<select id="tt-leg-pair">'+t.stops.slice(1).map((to,i)=>'<option value="'+esc(to.id)+'">'+esc(t.stops[i].name+' → '+to.name)+'</option>').join('')+'</select></label><div id="tt-leg-options" role="status">Calculando alternativas…</div>',[{id:'close',label:'Cerrar'}]);a.close.onclick=closeModal;
+ const select=$('#tt-leg-pair'),body=$('#tt-leg-options');if(toId)select.value=toId;
+ let version=0;
+ const load=async()=>{
+  const v=++version,live=state.trip,index=live.stops.findIndex(s=>s.id===select.value),from=live.stops[index-1],to=live.stops[index];if(!from||!to)return;
+  const key=ttPairKey(from,to,routeProfile(live));body.textContent='Calculando alternativas y peajes…';
+  try{
+   const [data]=await Promise.all([ttFetchAlternatives(live,from,to),frLoadCatalog()]);
+   if(v!==version||!body.isConnected||!$('#modal').open||state.trip?.id!==tripId||account.user?.id!==actor)return;
+   const cls=frVehicleClass(live);
+   for(const p of [...data.paid,...(data.free?[data.free]:[])]){try{p.budget=ttEstimateAlternative(live,from,to,p.route,cls)}catch(e){p.budget={totals:[],pending:true};console.warn('Alternative tariff',e)}}
+   const options=ttRankAlternatives(data.paid,data.free);body.innerHTML=ttAlternativeHTML(options,live,from,to,data.errors);
+   for(const button of body.querySelectorAll('[data-tt-leg-select]'))button.onclick=()=>accountTask(button,async()=>{
+    if(state.trip?.id!==tripId||account.user?.id!==actor||!ttAdjacentPair(state.trip,key))throw new Error('El trayecto ha cambiado. Abre de nuevo las alternativas.');
+    const pair=ttAdjacentPair(state.trip,key);await ttSaveLegChoice(state.trip,pair.from,pair.to,options[Number(button.dataset.ttLegSelect)]);
+   });
+  }catch(e){if(v===version&&body.isConnected)body.textContent=e.message||'No se pudieron calcular alternativas.'}
+ };
+ select.onchange=load;await load();
+}

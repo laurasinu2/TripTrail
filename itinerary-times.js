@@ -9,7 +9,7 @@ function savedRouteLeg(t,from,to){
  if(!from||!to)return null;
  return [...(t.routeCache?.provider==='ors'?t.routeCache.legs||[]:[]),...(t.routeLegCache||[])].find(l=>{
   if(l.legKey!==tollLegKey(from,to))return false;
-  try{const p=JSON.parse(l.requestKey);return [from.lat,from.lng,to.lat,to.lng].every((v,i)=>Number(v)===Number(p[i]))&&p[4]===routeProfile(t)&&p[5]===tollAllowed(t,from,to)&&p[6]===(t.tollOptions?.avoidMotorways===true)&&Number.isFinite(l.durationSec)&&l.durationSec>=0}catch{return false}
+  try{const p=JSON.parse(l.requestKey);return (typeof ttRequestMatches==='function'?ttRequestMatches(l,t,from,to):[from.lat,from.lng,to.lat,to.lng].every((v,i)=>Number(v)===Number(p[i]))&&p[4]===routeProfile(t)&&p[5]===tollAllowed(t,from,to)&&p[6]===(t.tollOptions?.avoidMotorways===true))&&Number.isFinite(l.durationSec)&&l.durationSec>=0}catch{return false}
  })||null;
 }
 const compareWithoutTimingAnchors=compareStopSchedule;
@@ -124,6 +124,7 @@ stopCard=function(stop){
  if(stop.immediateDeparture&&stop.departureAnchor)html=html.replace('</h4>','</h4><span class="pill immediate-stop">Ir ahora · '+esc(stop.departureAnchor.replace('T',' '))+'</span>');
  if(stop._preview)html=html.replace('</h4>','</h4><span class="small muted">Horario provisional con propuestas</span>');
  const i=state.trip.stops.findIndex(s=>s.id===stop.id),next=state.trip.stops[i+1];
+ if(i>0&&routeProfile(state.trip)==='driving-car'&&typeof ttChoice==='function'){const choice=ttChoice(state.trip,state.trip.stops[i-1],stop);html=html.replace('</div><div class="item-actions">','<button type="button" class="mini-btn tt-leg-picker" data-act="route-alternatives" data-id="'+esc(stop.id)+'" title="Elegir trayecto desde la parada anterior">'+esc(choice?TT_LEG_LABELS[choice.kind]||'Ruta elegida':'Elegir ruta A → B')+' ›</button></div><div class="item-actions">')}
  if(next)html+=`<div class="stop-connector"><button type="button" class="mini-btn" data-act="insert-stop" data-id="${esc(stop.id)}" aria-label="${isTripAdmin()?'Insertar parada':'Proponer parada'} entre ${esc(stop.name)} y ${esc(next.name)}">+</button></div>`;
  return html;
 };

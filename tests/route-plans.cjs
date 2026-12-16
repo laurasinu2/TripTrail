@@ -4,7 +4,7 @@ const fakeElement={dataset:{},addEventListener(){}},values=new Map(),alerts=[];
 const ui=vm.createContext({console,structuredClone,crypto:require('node:crypto').webcrypto,window:{addEventListener(){}},document:{documentElement:fakeElement,querySelector:()=>fakeElement,querySelectorAll:()=>[],addEventListener(){}},localStorage:{getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v)},setTimeout(){},clearTimeout(){},URL,Intl,alert:m=>alerts.push(m)});
 const index=fs.readFileSync('index.html','utf8'),scripts=[...index.matchAll(/<script src="([^"?]+)\?v=\d+"/g)].map(x=>x[1]);
 for(const script of scripts)vm.runInContext(fs.readFileSync(script,'utf8').replace('startTravel().catch(error=>alert(error.message));',''),ui,{filename:script});
-const h=vm.runInContext(`({state,account,tripCars,blankTrip,initializeDayPlanner,routePlanId,routePlanName,routePlanEntries,routePlanDuplicate,routePlanActivate,routePlanCapture,routePlanLetter,routePlanCompatible,routePlanEligibleCars,routePlanSuggestionCars,routePlanExcludeProposal,routePlanProposalForView,routePlanFindStoredStop,routeSignature,ttCommonCars,ttPairKey,ttRequestKey,ttBuildStoredCache,ttEffectivePolicy,tollLegKey,applyRouteTimings,plannerPutStop,plannerStart,cloudData,pendingSuggestions,selectedSuggestionCars,stopScopeCars,routePlanBar,routePanel,itineraryPanel,routePlanCommit,saveTrip,idbAll,routeRequests,routeSaveRequests})`,ui);
+const h=vm.runInContext(`({state,account,tripCars,blankTrip,initializeDayPlanner,routePlanId,routePlanName,routePlanEntries,routePlanDuplicate,routePlanActivate,routePlanSwitch,routePlanPreferred,routePlanRemoteCurrent,routePlanHydrateTrip,routePlanPackTrip,routePlanEncodeGeometry,routePlanDecodeGeometry,routePlanCreateSuggestion,routePlanForkLegacy,routePlanDuplicateProposals,routePlanRecoverCopies,routePlanProposalGroup,routePlanCapture,routePlanLetter,routePlanCompatible,routePlanEligibleCars,routePlanSuggestionCars,routePlanExcludeProposal,routePlanProposalForView,routePlanFindStoredStop,routeSignature,ttCommonCars,ttPairKey,ttRequestKey,ttBuildStoredCache,ttEffectivePolicy,tollLegKey,applyRouteTimings,plannerPutStop,plannerStart,cloudData,pendingSuggestions,selectedSuggestionCars,stopScopeCars,routePlanBar,routePanel,itineraryPanel,routePlanCommit,handleAction,saveTrip,idbAll,routeRequests,routeSaveRequests})`,ui);
 const stop=(id,lng,time,minutes)=>({id,name:id,lat:45,lng,date:'2026-12-19',time,activityMinutes:minutes,moments:['morning'],notes:'Nota '+id});
 const t=h.blankTrip('Trip'),a=stop('a',1,'08:00',0),b=stop('b',2,'10:00',90),c=stop('c',3,'13:00',60);a.isDeparture=true;b.insertAfter='a';t.stops=[a,b,c];t.startDate='2026-12-19';t.endDate='2026-12-20';t.expenses=[{id:'expense',amount:42}];t.packingItems=[{id:'skis',title:'Esquís',stopIds:['b']}];t.attachmentIds=['file'];
 h.state.trip=t;h.state.trips=[t];h.state.tab='ruta';h.initializeDayPlanner(t);t.tollOptions={mode:'custom',legs:{[h.tollLegKey(a,b)]:true},profile:'driving-car'};
@@ -50,5 +50,56 @@ h.account.trips.clear();h.account.user=null;h.tripCars.rows=[];vm.runInContext("
  fail=false;assert.equal(await h.routePlanCommit(x=>{h.routePlanDuplicate(x);return true}),true);assert.equal(writes,2);
  assert.ok(h.state.trip.excludedProposalIds.includes('new-idea'));assert.equal(h.account.trips.get(saved.id).revision,9);
  assert.equal(h.routePlanActivate(h.state.trip,optionB),true);assert.ok(!h.state.trip.excludedProposalIds?.includes('new-idea'));
+ // Switch only changes the local view; a cloud revision and all other data remain untouched.
+ const remoteId=h.routePlanId(h.account.trips.get(saved.id).data),beforeWrites=writes;
+ assert.equal(h.routePlanSwitch('main'),true);assert.equal(h.routePlanId(h.state.trip),'main');assert.equal(writes,beforeWrites);assert.equal(h.routePlanId(h.account.trips.get(saved.id).data),remoteId);
+ const fresh=structuredClone(h.account.trips.get(saved.id).data);h.routePlanPreferred(fresh);assert.equal(h.routePlanId(fresh),'main');
+ // Geometry serialization preserves every coordinate, choices and per-leg information. Includes
+ // high-precision fallback and realistic repeated geometry across five route alternatives.
+ const shape=Array.from({length:12000},(_,i)=>[Math.round((1+i*.00001)*1e6)/1e6,Math.round((45+i*.000003)*1e6)/1e6]);
+ const leg={geometry:shape,distanceKm:80,durationSec:3600,segments:[]},cache={provider:'ors',geometry:shape.map(([x,y])=>[y,x]),legs:[leg]};
+ const large={routeCache:cache,routeLegCache:[leg],routeChoices:{x:{route:leg}},routePlans:{activeId:'main',options:[{id:'main'},...Array.from({length:4},(_,i)=>({id:'opt'+i,route:{routeCache:cache,routeLegCache:[leg],routeChoices:{x:{route:leg}}}}))]}};
+ const canonical=JSON.parse(JSON.stringify(large)),packed=h.routePlanPackTrip(JSON.parse(JSON.stringify(large)));
+ assert.equal(packed.routePlanGeometryPool.length,1);assert.ok(JSON.stringify(packed).length<JSON.stringify(canonical).length/10);
+ assert.deepEqual(JSON.parse(JSON.stringify(h.routePlanHydrateTrip(packed))),canonical);
+ const precise=[[1.123456789123,45.1],[-1.987654321234,46]];assert.deepEqual(JSON.parse(JSON.stringify(h.routePlanDecodeGeometry(h.routePlanEncodeGeometry(precise)))),precise);
+ // Existing Supabase table API: a new proposal is inserted as one distinct row per option.
+ const records=new Map();h.account.suggestions=[];let inserted=0;
+ h.account.client.from=name=>{assert.equal(name,'tt_suggestions');return {upsert:async(rows,opts)=>{assert.equal(opts.ignoreDuplicates,true);for(const row of rows){if(!records.has(row.id)){records.set(row.id,{...structuredClone(row),status:'pending'});inserted++}}return {data:null}},select:()=>({order:async()=>({data:[...records.values()].map(x=>structuredClone(x))})})}};
+ await h.routePlanCreateSuggestion(h.state.trip,{name:'Esquí nuevo',lat:45,lng:2,date:'2026-12-19',time:'10:00',activityMinutes:180},'idea',12);
+ const count=h.routePlanEntries().length;assert.equal(inserted,count);assert.equal(records.size,count);
+ const aCopy=h.pendingSuggestions().find(p=>p.stop.name==='Esquí nuevo');assert.equal(aCopy.stop.routePlanId,'main');assert.equal(h.routePlanSwitch(optionB),true);
+ const bCopy=h.pendingSuggestions().find(p=>p.stop.name==='Esquí nuevo');assert.notEqual(bCopy.id,aCopy.id);assert.equal(h.routePlanProposalGroup(aCopy),h.routePlanProposalGroup(bCopy));
+ records.get(bCopy.id).stop.date='2026-12-20';records.get(bCopy.id).stop.time='15:00';records.get(bCopy.id).status='accepted';h.account.suggestions=[...records.values()].map(x=>structuredClone(x));
+ assert.ok(!h.pendingSuggestions().some(p=>p.id===bCopy.id));h.routePlanSwitch('main');assert.equal(h.pendingSuggestions().find(p=>p.id===aCopy.id).stop.date,'2026-12-19');assert.equal(h.pendingSuggestions().find(p=>p.id===aCopy.id).stop.time,'10:00');
+ // Legacy v74 proposal is materialized before mutation so edits and rejection never leak.
+ const legacy={id:'legacy',trip_id:h.state.trip.id,created_by:'admin',status:'pending',reason:'Legacy',estimated_cost:0,stop:{name:'Legacy',lat:45,lng:2,date:'2026-12-19',routePlanId:'main'}};records.set(legacy.id,legacy);h.account.suggestions=[...records.values()].map(x=>structuredClone(x));
+ const root=await h.routePlanForkLegacy(legacy,h.state.trip);assert.equal(root.id,'legacy');assert.equal([...records.values()].filter(x=>h.routePlanProposalGroup(x)==='legacy').length,count);
+ const oldInsert=inserted;await h.routePlanForkLegacy(legacy,h.state.trip);assert.equal(inserted,oldInsert);
+ records.get('legacy').status='rejected';h.account.suggestions=[...records.values()].map(x=>structuredClone(x));h.routePlanSwitch(optionB);assert.equal(h.pendingSuggestions().find(p=>p.stop.name==='Legacy').status,'pending');
+ // Duplicate active B with all currently pending proposals, persist the intended independent
+ // rows and retry their insert safely without ever resetting existing accepted/rejected rows.
+ const cv=structuredClone(h.state.trip),numPending=h.pendingSuggestions().length;h.routePlanDuplicate(cv);await h.routePlanDuplicateProposals(h.state.trip,cv);assert.equal(cv.proposalCopySeeds.length,numPending);assert.ok(cv.proposalCopySeeds.every(x=>x.stop.routePlanId===h.routePlanId(cv)));
+ // Actual UI action uses the per-option RPC row, first ensuring that the server
+ // active route is the one currently viewed. The other proposal remains pending.
+ const legacyB=h.pendingSuggestions().find(p=>p.stop.name==='Legacy'),legacyA=records.get('legacy');
+ assert.notEqual(legacyB.id,legacyA.id);
+ const sharedRow=h.account.trips.get(saved.id),calls=[];
+ h.account.client.rpc=async(name,params)=>{
+  calls.push([name,structuredClone(params)]);
+  if(name==='tt_save_trip'){assert.equal(params.expected_revision,sharedRow.revision);const hydrated=h.routePlanHydrateTrip(structuredClone(params.trip_data));sharedRow.data=hydrated;sharedRow.revision++;return {data:sharedRow.revision}}
+  assert.ok(['tt_review_stop','tt_review_stop_cars'].includes(name));assert.equal(params.s,legacyB.id);assert.equal(params.accept_stop,true);
+  const remote=h.account.trips.get(saved.id);assert.equal(h.routePlanId(remote.data),optionB);const proposal=records.get(params.s);proposal.status='accepted';remote.data.stops.push({...structuredClone(proposal.stop),id:proposal.id});remote.revision++;return {data:null};
+ };
+ vm.runInContext("refreshShared=async()=>{const r=account.trips.get(state.trip.id);state.trip={...structuredClone(r.data),id:r.id,expenses:structuredClone(r.expenses),attachmentIds:[]};state.trips=[state.trip];await routePlanRefreshSuggestions()}",ui);
+ // Make remote revision object track the latest confirmed row for the mock.
+ h.account.client.rpc=async(name,params)=>{
+  calls.push([name,structuredClone(params)]);const remote=h.account.trips.get(saved.id);
+  if(name==='tt_save_trip'){assert.equal(params.expected_revision,remote.revision);return {data:remote.revision+1}}
+  assert.ok(['tt_review_stop','tt_review_stop_cars'].includes(name));assert.equal(params.s,legacyB.id);assert.equal(params.accept_stop,true);assert.equal(h.routePlanId(remote.data),optionB);
+  const proposal=records.get(params.s);proposal.status='accepted';remote.data.stops.push({...structuredClone(proposal.stop),id:proposal.id});remote.revision++;return {data:null};
+ };
+ await h.handleAction({act:'final-suggestion',choice:'yes',id:legacyB.id});assert.ok(calls.some(([name])=>name==='tt_review_stop'||name==='tt_review_stop_cars'));assert.ok(h.state.trip.stops.some(s=>s.id===legacyB.id));assert.equal(records.get(legacyB.id).status,'accepted');assert.equal(records.get(aCopy.id).status,'pending');
+ h.routePlanSwitch('main');assert.ok(h.pendingSuggestions().some(p=>p.id===aCopy.id));
  const version=index.match(/route-plans\.js\?v=(\d+)/)[1];assert.ok(fs.readFileSync('sw.js','utf8').includes('route-plans.js?v='+version));assert.ok(fs.readFileSync('tools/package-pages.mjs','utf8').includes("'route-plans.js'"));console.log('PASS: independent full-route copies, alphabetic labels, cache and policy remapping, switching and repeat duplication, local persistence, shared car isolation, proposal scope, no cloned expenses or people, UI and deployment assets')})().catch(err=>{console.error(err);process.exitCode=1});
 

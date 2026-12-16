@@ -18,7 +18,7 @@ function stripOldPricing(t){if(t?.routeCache&&(t.routeCache.provider!=='ors'||t.
 fetchRoadRoute=async function(t=state.trip,{force=false}={}){
  sortStopsBySchedule(t);stripOldPricing(t);if((t?.stops||[]).length<2)return null;
  const signature=routeSignature(t);if(!force&&t.routeCache?.signature===signature&&t.routeCache.geometry?.length>1&&(typeof ttCacheAligned!=='function'||ttCacheAligned(t))){if(typeof applyRouteTimings==='function')applyRouteTimings(t);return t.routeCache;}
- const key=t.id+'|'+signature;if(routeRequests.has(key))return routeRequests.get(key);
+ const key=t.id+'|'+signature;if(routeRequests.has(key)){const cache=await routeRequests.get(key);if(cache&&routeSignature(t)===signature){t.routeCache=structuredClone(cache);t.routeLegCache=t.routeCache.legs;t.routeCache.legs.forEach((leg,i)=>{t.stops[i+1].routeKmFromPrevious=leg.distanceKm;t.stops[i+1].routeDurationFromPrevious=leg.durationSec});if(typeof applyRouteTimings==='function')applyRouteTimings(t)}return cache;}
  const task=(async()=>{
   const stops=structuredClone(t.stops),legs=[],actor=account.user?.id;
   const requestKey=i=>ttRequestKey(t,stops[i-1],stops[i]);
@@ -37,7 +37,7 @@ fetchRoadRoute=async function(t=state.trip,{force=false}={}){
   if(routeSignature(t)!==signature)return null;
   const cache={provider:'ors',signature,geometry:legs.flatMap(l=>l.geometry.map(([lng,lat])=>[lat,lng])),legs,distanceKm:legs.reduce((s,l)=>s+l.distanceKm,0),durationSec:legs.reduce((s,l)=>s+l.durationSec,0),hasTolls:legs.some(l=>l.hasTolls),confirmedTollFree:legs.every(l=>l.confirmedTollFree),updatedAt:Date.now()};
   t.routeCache=cache;t.routeLegCache=legs;legs.forEach((l,i)=>{t.stops[i+1].routeKmFromPrevious=l.distanceKm;t.stops[i+1].routeDurationFromPrevious=l.durationSec});
-  if(typeof applyRouteTimings==='function')applyRouteTimings(t);if(t===state.trip){const write=saveTrip();routeSaveRequests.set(t.id,write);try{await write}finally{if(routeSaveRequests.get(t.id)===write)routeSaveRequests.delete(t.id)}const list=$('#routeStops');if(list&&state.trip?.id===t.id&&routeSignature(state.trip)===signature){list.innerHTML=stopList(state.trip.stops);bindCommon()}}return cache;
+  if(typeof applyRouteTimings==='function')applyRouteTimings(t);if(t===state.trip){if(!isShared(t)||isTripAdmin(t)&&(force||typeof routePlanEntries==='function'&&routePlanEntries(t).length===1)){const write=saveTrip();routeSaveRequests.set(t.id,write);try{await write}finally{if(routeSaveRequests.get(t.id)===write)routeSaveRequests.delete(t.id)}}else{state.trips=state.trips.map(x=>x.id===t.id?structuredClone(t):x)}const list=$('#routeStops');if(list&&state.trip?.id===t.id&&routeSignature(state.trip)===signature){list.innerHTML=stopList(state.trip.stops);bindCommon()}}return cache;
  })();routeRequests.set(key,task);try{return await task}finally{routeRequests.delete(key)}
 };
 function quoteKey(t=state.trip){return account.user?.id+'|'+t.id+'|'+routeSignature(t)}

@@ -277,7 +277,7 @@ async function handleAction(d){
   if(a==='theme'){prefs.theme=prefs.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=prefs.theme;render();return}
   if(a==='trips'){state.trip=null;prefs.currentTrip='';render();return}
   if(a==='new-trip') return openTripModal();
-  if(a==='open-trip'){state.trip=structuredClone(state.trips.find(t=>t.id===d.id));migrateRouteFields(state.trip);prefs.currentTrip=d.id;state.tab='inicio';render();return}
+  if(a==='open-trip'){state.trip=structuredClone(state.trips.find(t=>t.id===d.id));migrateRouteFields(state.trip);if(typeof routePlanPreferred==='function')routePlanPreferred(state.trip);prefs.currentTrip=d.id;state.tab='inicio';render();return}
   if(a==='duplicate-trip'){const src=state.trips.find(t=>t.id===d.id),copy=structuredClone(src);copy.id=uid();copy.name+=' (copia)';copy.createdAt=copy.updatedAt=Date.now();await idbPut('trips',copy);state.trips.push(copy);renderTrips();return}
   if(a==='delete-trip'){if(confirm('¿Eliminar este viaje? Los adjuntos asociados no se recuperarán.')){const t=state.trips.find(x=>x.id===d.id);for(const id of t.attachmentIds||[])await idbDel('attachments',id);await idbDel('trips',d.id);state.trips=state.trips.filter(x=>x.id!==d.id);renderTrips()}return}
   if(a==='settings') return openSettings();
@@ -477,5 +477,6 @@ $('#attachInput').addEventListener('change',async e=>{for(const f of e.target.fi
 
 async function boot(){await openDB();state.trips=await idbAll('trips');// Obsolete local PIN is not authentication; remove only its stored preference.
 try{localStorage.removeItem('tt-pin')}catch{}
-if(prefs.currentTrip){const t=state.trips.find(x=>x.id===prefs.currentTrip);if(t){state.trip=structuredClone(t);migrateRouteFields(state.trip)}}render();window.__triptrailBooted=true;if(!(window.Capacitor&&typeof window.Capacitor.isNativePlatform==='function'&&window.Capacitor.isNativePlatform())&&location.protocol!=='file:'&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})}
+if(prefs.currentTrip){const t=state.trips.find(x=>x.id===prefs.currentTrip);if(t){state.trip=structuredClone(t);migrateRouteFields(state.trip);if(typeof routePlanPreferred==='function')routePlanPreferred(state.trip)}}render();window.__triptrailBooted=true;if(!(window.Capacitor&&typeof window.Capacitor.isNativePlatform==='function'&&window.Capacitor.isNativePlatform())&&location.protocol!=='file:'&&'serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})}
 window.startTripTrail=()=>boot().catch(err=>{console.error(err);const app=$('#app');if(app)app.innerHTML=`<div class="app-shell"><div class="card card-pad"><div class="eyebrow">Error de inicio</div><h2>TripTrail no ha podido arrancar</h2><p class="muted">${esc(err?.message||err||'Error desconocido')}</p><p>Si lo estás abriendo desde Visual Studio/VS Code, usa <strong>Live Server</strong> o abre una terminal en esta carpeta y ejecuta <code>python -m http.server 5500</code>.</p></div></div>`});
+

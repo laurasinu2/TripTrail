@@ -29,6 +29,7 @@ async function groupPackingWrite(action,payload){
  if(!await loadPackingCatalog(t))throw new Error('Aplica primero el SQL de equipaje compartido o actualiza la conexión.');
  if(account.user?.id!==actor||state.trip?.id!==t.id)throw new Error('El viaje ha cambiado.');
  let data;
+ if(action==='stop-items'&&typeof routePlanEnsureRemoteActive==='function')await routePlanEnsureRemoteActive();
  try{data=await checked(account.client.rpc('tt_packing_group',{t:t.id,action,payload}))}
  catch(error){
   if(action==='proposal-items'){
@@ -365,3 +366,4 @@ handleAction=async function(d){
  if(d.act==='apply-stop-cars')return accountTask(null,async()=>{const field=$$('.stop-car-choices').find(f=>f.dataset.stopCarScope===d.id),stop=state.trip.stops.find(s=>s.id===d.id);if(!field||!stop)throw new Error('No se encuentra la parada.');await saveStopCars(stop,selectedStopCars(field));render()});
  return actionWithoutPacking(d);
 };
+

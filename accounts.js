@@ -14,12 +14,13 @@ async function refreshShared(){
   if(!account.user)return;
   const userId=account.user.id;
   const rows=await checked(account.client.from('tt_trips').select('*'));
+  if(typeof routePlanHydrateTrip==='function')rows.forEach(row=>routePlanHydrateTrip(row.data));
   const expenses=await checked(account.client.from('tt_expenses').select('*'));
   const local=await idbAll('trips');
   if(account.user?.id!==userId)return;
   account.trips=new Map(rows.map(row=>[row.id,{...row,expenses:expenses.filter(e=>e.trip_id===row.id).map(e=>({...e.payload,id:e.id}))}]));
-  const shared=rows.map(row=>({...row.data,id:row.id,expenses:account.trips.get(row.id).expenses,attachmentIds:[]}));
-  shared.forEach(sortStopsBySchedule);
+  const shared=rows.map(row=>({...structuredClone(row.data),id:row.id,expenses:account.trips.get(row.id).expenses,attachmentIds:[]}));
+  shared.forEach(t=>{if(typeof routePlanPreferred==='function')routePlanPreferred(t);sortStopsBySchedule(t)});
   state.trips=[...local,...shared];
   if(state.trip){state.trip=structuredClone(state.trips.find(t=>t.id===state.trip.id)||null)}
 }
@@ -37,6 +38,7 @@ saveTrip=async function(){
   }
   if(!account.user)throw new Error('Inicia sesi\u00f3n para guardar.');
   const trip=state.trip,remote=account.trips.get(trip.id);
+  if(typeof routePlanRemember==='function')routePlanRemember(trip);
   try{
     const old=new Map(remote.expenses.map(e=>[e.id,e]));
     const added=trip.expenses.filter(e=>!old.has(e.id));
@@ -222,9 +224,10 @@ openStopModal=function(stop=null){
     const name=$('#s-name').value.trim(),reason=$('#proposal-reason').value.trim(),cost=Number($('#proposal-cost').value),lat=Number($('#s-lat').value),lng=Number($('#s-lng').value);
     if(!name||!reason||!$('#proposal-cost').value||!Number.isFinite(cost)||cost<0||!$('#s-lat').value||!$('#s-lng').value||!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)throw new Error('Completa el nombre, motivo, coste y coordenadas v\u00e1lidas.');
     const proposalData={...(typeof routePlanId==='function'?{routePlanId:stop?.proposalId?(account.suggestions.find(s=>s.id===stop.proposalId)?.stop?.routePlanId||'main'):routePlanId()}:{}),...stopOSMIdentity(),...collectStopLinks(),emoji:collectStopEmoji(),...(typeof collectStopTiming==='function'?collectStopTiming():{dayAnchor:null,timeAnchor:'auto',arrivalAnchor:null,departureAnchor:null,legDeparture:null,arrivalPending:false}),name,lat,lng,insertAfter:day?stop?.insertAfter||null:null,isDeparture:!!day&&$('#s-departure').checked===true,type:$('#s-type').value,date:day,time:day?$('#s-time').value:'',address:$('#s-address').value.trim(),notes:$('#s-notes').value.trim(),done:false};
-    if(stop?.proposalId)await checked(account.client.rpc('tt_edit_stop_proposal',{s:stop.proposalId,stop_data:proposalData,new_reason:reason,new_cost:cost}));
+    if(stop?.proposalId){const original=account.suggestions.find(s=>s.id===stop.proposalId);const metadata=original?.stop||{};for(const k of ['routePlanId','routePlanIndependent','proposalGroupId','sourceAuthorId'])if(Object.hasOwn(metadata,k))proposalData[k]=metadata[k];await checked(account.client.rpc('tt_edit_stop_proposal',{s:stop.proposalId,stop_data:proposalData,new_reason:reason,new_cost:cost}));}
+    else if(typeof routePlanCreateSuggestion==='function')await routePlanCreateSuggestion(state.trip,proposalData,reason,cost);
     else await checked(account.client.from('tt_suggestions').insert({trip_id:state.trip.id,reason,estimated_cost:cost,stop:proposalData}));
-    closeModal();state.tab='ruta';await refreshShared();render();
+    closeModal();state.tab='ruta';if(typeof routePlanRefreshSuggestions==='function')await routePlanRefreshSuggestions();else await refreshShared();render();
   });
 };
 const originalMapPicker=openMapPicker;

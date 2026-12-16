@@ -5,7 +5,7 @@ function plannerValidDay(day){return !!stopScheduleKey({date:day,time:'00:00'})}
 function plannerDay(s){return [s?.dayAnchor,s?.date,s?.departureAnchor?.slice(0,10),s?.arrivalAnchor?.slice(0,10)].find(plannerValidDay)||''}
 function plannerMoments(s){return PLANNER_MOMENTS.filter(([key])=>Array.isArray(s?.moments)&&s.moments.includes(key)).map(([key])=>key)}
 function plannerMinutes(s){const n=s?.activityMinutes;return s?.isDeparture?0:typeof n==='number'&&Number.isFinite(n)&&n>=0?Math.min(10080,Math.round(n)):120}
-function plannerStart(t,day){const time=t.dayStartTimes?.[day];return stopScheduleKey({date:day,time})?time:PLANNER_DEFAULT_START}
+function plannerStart(t,day){const origin=t.stops?.find(s=>s.isDeparture&&plannerDay(s)===day),anchor=origin?.departureAnchor?.split('T'),time=anchor?.[0]===day&&stopScheduleKey({date:day,time:anchor[1]})?anchor[1]:t.dayStartTimes?.[day];return stopScheduleKey({date:day,time})?time:PLANNER_DEFAULT_START}
 function plannerActive(t=state.trip){return t?.timelineVersion===3}
 function initializeDayPlanner(t){
  if(!t||plannerActive(t))return;
@@ -167,7 +167,7 @@ function plannerDropTarget(list,x,y,id){
 }
 function bindDayPlanner(){
  const list=$('#routeStops');if(!list||list._plannerBound||!plannerActive()||!isTripAdmin())return;list._plannerBound=true;
- list.addEventListener('change',event=>{const input=event.target.closest('[data-planner-start]');if(!input)return;const day=input.dataset.plannerStart,time=input.value;if(!stopScheduleKey({date:day,time})){input.value=plannerStart(state.trip,day);return}plannerCommit(t=>{t.dayStartTimes={...t.dayStartTimes,[day]:time};return true})});
+ list.addEventListener('change',event=>{const input=event.target.closest('[data-planner-start]');if(!input)return;const day=input.dataset.plannerStart,time=input.value;if(!stopScheduleKey({date:day,time})){input.value=plannerStart(state.trip,day);return}plannerCommit(t=>{t.dayStartTimes={...t.dayStartTimes,[day]:time};const origin=t.stops.find(s=>s.isDeparture&&plannerDay(s)===day);if(origin){origin.departureAnchor=clockISO({date:day,time});origin.immediateDeparture=false}return true})});
  let drag=null,suppressClick=false;
  const clearMark=()=>{if(drag?.target){drag.target.element.classList.remove('planner-drop-before','planner-drop-end');drag.target=null}};
  const mark=(x,y)=>{clearMark();drag.target=plannerDropTarget(list,x,y,drag.id);if(drag.target)drag.target.element.classList.add(drag.target.position==='before'?'planner-drop-before':'planner-drop-end')};

@@ -408,4 +408,3 @@ window.startTripTrailAccounts=async()=>{
     if(event==='SIGNED_IN'&&session?.user.id!==account.user?.id)setTimeout(()=>resetAccount(session.user).catch(e=>alert(e.message)),0);
   });
 };
-

@@ -1,5 +1,5 @@
-const CACHE='triptrail-v73';
-const CORE=['./','./index.html','./styles.css?v=73','./app.js?v=73','./accounts.js?v=73','./route-suggestions.js?v=73','./trip-cars.js?v=73','./expense-bills.js?v=73','./routing-options.js?v=73','./fr-tariffs.js?v=73','./fr-pdf-tariffs.js?v=73','./fr-stations-map.js?v=73','./europe-tolls.js?v=73','./leg-choices.js?v=73','./packing-items.js?v=73','./itinerary-times.js?v=73','./day-planner.js?v=73','./route-plans.js?v=73','./proposal-routing.js?v=73','./route-layout.js?v=73','./map-pois.js?v=73','./supabase-config.js?v=73','./manifest.webmanifest','./icon.svg','./assets/logo/logo.png'];
+const CACHE='triptrail-v74';
+const CORE=['./','./index.html','./styles.css?v=74','./app.js?v=74','./accounts.js?v=74','./route-suggestions.js?v=74','./trip-cars.js?v=74','./expense-bills.js?v=74','./routing-options.js?v=74','./fr-tariffs.js?v=74','./fr-pdf-tariffs.js?v=74','./fr-stations-map.js?v=74','./europe-tolls.js?v=74','./leg-choices.js?v=74','./packing-items.js?v=74','./itinerary-times.js?v=74','./day-planner.js?v=74','./route-plans.js?v=74','./proposal-routing.js?v=74','./route-layout.js?v=74','./map-pois.js?v=74','./supabase-config.js?v=74','./manifest.webmanifest','./icon.svg','./assets/logo/logo.png'];
 
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(CORE)).then(()=>self.skipWaiting()));
@@ -29,4 +29,5 @@ self.addEventListener('fetch',event=>{
       .catch(()=>caches.match(event.request))
   );
 });
+
 

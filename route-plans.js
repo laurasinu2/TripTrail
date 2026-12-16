@@ -1,7 +1,7 @@
 // Full itinerary alternatives. The active plan stays in the ordinary trip route fields so
 // existing stop, map, schedule, expense and sharing flows continue to work unchanged.
 const ROUTE_PLAN_MAIN='main';
-const ROUTE_PLAN_FIELDS=['stops','startDate','endDate','stopOrder','timelineVersion','dayStartTimes','tollOptions','routeChoices','routeCache','routeLegCache'];
+const ROUTE_PLAN_FIELDS=['stops','startDate','endDate','stopOrder','timelineVersion','dayStartTimes','tollOptions','routeChoices','routeCache','routeLegCache','excludedProposalIds'];
 function routePlanLetter(index){let n=index+1,s='';while(n>0){n--;s=String.fromCharCode(65+n%26)+s;n=Math.floor(n/26)}return s}
 function routePlanState(t){const p=t?.routePlans;return p&&Array.isArray(p.options)&&p.options.some(o=>o.id===p.activeId)?p:null}
 function routePlanId(t=state.trip){return routePlanState(t)?.activeId||ROUTE_PLAN_MAIN}
@@ -21,18 +21,40 @@ function routePlanActivate(t,id){
 function routePlanCompatible(a,b){return !!a&&!!b&&(a.id===b.id||routePlanId(a)===ROUTE_PLAN_MAIN&&routePlanId(b)===ROUTE_PLAN_MAIN)}
 function routePlanCarData(id,t=state.trip){return id===t?.id?t:state.trips.find(x=>x.id===id)||account.trips.get(id)?.data}
 function routePlanEligibleCars(t=state.trip){return groupCars(t.id).filter(c=>c.trip_id===t.id||routePlanCompatible(t,routePlanCarData(c.trip_id,t)))}
-function routePlanSuggestionMatches(s,t=state.trip){const id=s?.stop?.routePlanId||ROUTE_PLAN_MAIN;return id===routePlanId(t)&&(id===ROUTE_PLAN_MAIN||s.trip_id===t.id)}
-function routePlanSuggestionCars(s,t=state.trip){return groupCars(s.trip_id).filter(c=>{const car=routePlanCarData(c.trip_id,t);return car&&routePlanSuggestionMatches(s,{...car,id:c.trip_id})})}
+// Keep one shared proposal (and its votes/material) rather than cloning database rows.
+function routePlanSuggestionMatches(s,t=state.trip){
+ if(!s||!t)return false;
+ const source=s.stop?.routePlanId||ROUTE_PLAN_MAIN;
+ return (s.trip_id===t.id||source===ROUTE_PLAN_MAIN)&&!(t.excludedProposalIds||[]).includes(s.id)&&!(t.stops||[]).some(stop=>stop.id===s.id||stop.sourceProposalId===s.id);
+}
+function routePlanSuggestionCars(s,t=state.trip){
+ // Proposal visibility is shared across plans; actual accepted stops still respect car isolation.
+ return groupCars(s.trip_id).filter(c=>{const car=routePlanCarData(c.trip_id,t);return car&&routePlanSuggestionMatches(s,{...car,id:c.trip_id})&&routePlanCompatible(t,car)});
+}
+function routePlanStopAliases(stop){return [stop?.id,...(stop?.routePlanSourceIds||[])].filter(Boolean)}
+function routePlanProposalForView(s,t=state.trip){
+ const id=s.stop?.insertAfter;if(!id||!t)return s;
+ if(t.stops.some(stop=>stop.id===id))return s;
+ const all=[...t.stops,...routePlanEntries(t).flatMap(o=>o.route?.stops||[])],source=all.find(stop=>stop.id===id);
+ const aliases=new Set([id,...routePlanStopAliases(source)]);let target=t.stops.find(stop=>routePlanStopAliases(stop).some(x=>aliases.has(x)));
+ // Earlier alternatives had no lineage IDs. Recover unambiguous corresponding stops.
+ if(!target&&source){const matches=t.stops.filter(stop=>stop.name===source.name&&stop.type===source.type&&Number(stop.lat)===Number(source.lat)&&Number(stop.lng)===Number(source.lng));if(matches.length===1)target=matches[0]}
+ return {...s,stop:{...s.stop,insertAfter:target?.id||null}};
+}
+function routePlanExcludeProposal(t,id){
+ t.excludedProposalIds=[...new Set([...(t.excludedProposalIds||[]),id])];return true;
+}
 function routePlanFindStoredStop(id,t=state.trip){for(const option of routePlanEntries(t)){const stop=option.route?.stops?.find(s=>s.id===id);if(stop)return {stop,option}}return null}
 function routePlanRemapKey(key,ids){try{const pair=JSON.parse(key);return Array.isArray(pair)&&pair.length===2&&ids.has(pair[0])&&ids.has(pair[1])?JSON.stringify(pair.map(id=>ids.get(id))):null}catch{return null}}
 function routePlanRemapLegs(legs,ids){return (legs||[]).flatMap(leg=>{const key=routePlanRemapKey(leg.legKey,ids);return key?[{...structuredClone(leg),legKey:key}]:[]})}
 function routePlanDuplicate(t){
- const p=ensureRoutePlanState(t),source=t.stops||[],id=uid(),copy=routePlanCapture(t);
+ const p=ensureRoutePlanState(t),source=t.stops||[],id=uid(),copy={};
+ for(const k of ROUTE_PLAN_FIELDS)if(!['stops','routeCache','routeLegCache'].includes(k)&&Object.hasOwn(t,k))copy[k]=structuredClone(t[k]);
  let index=p.options.length,name='Opción '+routePlanLetter(index);while(p.options.some(o=>o.name.toLocaleLowerCase()===name.toLocaleLowerCase()))name='Opción '+routePlanLetter(++index);
  const ids=new Map(source.map(s=>[s.id,uid()]));
  // Capture the effective shared A->B policy before isolating this route from the other cars.
  const pairs=source.slice(1).map((to,i)=>{const from=source[i];return {from,to,policy:ttEffectivePolicy(t,from,to),leg:savedRouteLeg(t,from,to)||ttSharedReusable(t,from,to)}});
- copy.stops=source.map(s=>{const next=structuredClone(s);next.id=ids.get(s.id);if(s.insertAfter)next.insertAfter=ids.get(s.insertAfter)||null;if(Object.hasOwn(next,'routePlanId'))next.routePlanId=id;delete next.proposalId;delete next._preview;delete next._previewLeg;delete next._previewPrevious;return next});
+ copy.stops=source.map(s=>{const next=structuredClone(s);next.id=ids.get(s.id);next.routePlanSourceIds=[...new Set(routePlanStopAliases(s))];if(s.proposalId)next.sourceProposalId=s.proposalId;if(account.suggestions?.some(proposal=>proposal.id===s.id))next.sourceProposalId=s.id;if(s.insertAfter)next.insertAfter=ids.get(s.insertAfter)||null;if(Object.hasOwn(next,'routePlanId'))next.routePlanId=id;delete next.proposalId;delete next._preview;delete next._previewLeg;delete next._previewPrevious;return next});
  const options=copy.tollOptions||{},remapped={};for(const [key,value] of Object.entries(options.legs||{})){const k=routePlanRemapKey(key,ids);if(k)remapped[k]=value}options.legs=remapped;copy.tollOptions=options;
  copy.routeChoices=copy.routeChoices||{};
  const keyFor=({from,to})=>ttPairKey(from,to,routeProfile(t));
@@ -46,11 +68,13 @@ function routePlanDuplicate(t){
   const route=structuredClone(pair.leg);delete route.token;delete route.tripId;delete route.requestKey;delete route.legKey;
   copy.routeChoices[keyFor(pair)]={id:uid(),selectedAt:Date.now(),kind:pair.policy.allowed?'fast':'free',allowed:pair.policy.allowed,motorways:pair.policy.motorways,alternatives:false,route};
  }
- copy.routeLegCache=routePlanRemapLegs([...(t.routeCache?.legs||[]),...(t.routeLegCache||[]),...pairs.map(x=>x.leg).filter(Boolean)],ids);
+ // Copy each distinct usable leg just once, without cloning the flattened geometry first.
+ const seen=new Set(),legs=[...pairs.map(x=>x.leg).filter(Boolean),...(t.routeCache?.legs||[]),...(t.routeLegCache||[])].filter(leg=>{if(!leg)return false;const key=leg.legKey+'|'+leg.requestKey;if(seen.has(key))return false;seen.add(key);return true});
+ copy.routeLegCache=routePlanRemapLegs(legs,ids);
  // Foreign leg tokens may not be reused, even when the path is identical.
  for(const leg of copy.routeLegCache)if(leg.tripId&&leg.tripId!==t.id){delete leg.token;delete leg.tripId}
  copy.routeCache=null;
- routePlanStash(t);p.options.push({id,name,route:copy});routePlanActivate(t,id);
+ routePlanStash(t);p.options.push({id,name});for(const k of ROUTE_PLAN_FIELDS){if(Object.hasOwn(copy,k))t[k]=copy[k];else delete t[k]}p.activeId=id;
  // Only reuse matching A->B geometry; never relabel outdated or incompatible legs as fresh.
  const cache=ttBuildStoredCache(t);if(cache){t.routeCache=cache;t.routeLegCache=cache.legs;cache.legs.forEach((leg,i)=>{t.stops[i+1].routeKmFromPrevious=leg.distanceKm;t.stops[i+1].routeDurationFromPrevious=leg.durationSec})}
  else for(let i=1;i<t.stops.length;i++){const leg=savedRouteLeg(t,t.stops[i-1],t.stops[i]);t.stops[i].routeKmFromPrevious=leg?.distanceKm||0;t.stops[i].routeDurationFromPrevious=leg?.durationSec||0}
@@ -60,27 +84,55 @@ function routePlanDuplicate(t){
 const signatureBeforePlans=routeSignature;
 routeSignature=function(t=state.trip){const base=signatureBeforePlans(t),id=routePlanId(t);return id===ROUTE_PLAN_MAIN?base:base+'|plan:'+id};
 function routePlanBar(t=state.trip){
- const entries=routePlanEntries(t),active=routePlanId(t),admin=isTripAdmin(t),multiple=typeof groupCars==='function'&&groupCars(t.id).length>1;
- return `<section class="route-plan-bar" aria-label="Opciones de itinerario"><div class="route-plan-head"><label for="route-plan-select">${multiple?'Opciones de este coche':'Opciones de ruta'}</label><span class="small muted">${entries.length} ${entries.length===1?'opción':'opciones'}</span></div><div class="route-plan-controls"><select id="route-plan-select" aria-label="Opción de itinerario" ${admin?'':'disabled'}>${entries.map(o=>{const stops=o.id===active?t.stops:o.route?.stops||[];return `<option value="${esc(o.id)}" ${o.id===active?'selected':''}>${esc(o.name)} · ${stops.length} ${stops.length===1?'parada':'paradas'}</option>`}).join('')}</select>${admin?'<button type="button" class="mini-btn route-plan-rename" data-act="rename-route-plan" title="Cambiar nombre" aria-label="Cambiar nombre de la opción">✎</button><button type="button" class="btn route-plan-copy" data-act="duplicate-route-plan" title="Duplicar opción activa">＋ Duplicar</button>':''}</div></section>`;
+ const entries=routePlanEntries(t),active=routePlanId(t),admin=isTripAdmin(t);
+ const pencil='<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 5 5 5M4 20l5-1 12-12a2.1 2.1 0 0 0-5-5L4 14z"/></svg>';
+ const copy='<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+ return `<div class="route-plan-bar" role="group" aria-label="Opciones de itinerario"><div class="route-plan-controls"><select id="route-plan-select" aria-label="Opción de itinerario" title="${esc(routePlanName(t))}" ${admin?'':'disabled'}>${entries.map(o=>`<option value="${esc(o.id)}" ${o.id===active?'selected':''}>${esc(o.name)}</option>`).join('')}</select>${admin?`<button type="button" class="mini-btn route-plan-rename" data-act="rename-route-plan" title="Cambiar nombre" aria-label="Cambiar nombre de la opción">${pencil}</button><button type="button" class="mini-btn route-plan-copy" data-act="duplicate-route-plan" title="Duplicar opción activa" aria-label="Duplicar opción activa">${copy}</button>`:''}</div></div>`;
 }
 const routePanelBeforePlans=routePanel;
-routePanel=function(){return routePanelBeforePlans().replace('<div id="routeStops">',routePlanBar()+'<div id="routeStops">')};
+routePanel=function(){return routePanelBeforePlans().replace('<div class="section-title route-heading"><div><h2>Ruta</h2><p>Cada distancia pertenece al tramo desde la parada anterior.</p></div>','<div class="section-title route-heading"><div class="route-heading-main"><h2>Ruta</h2>'+routePlanBar()+'</div>')};
 const itineraryPanelBeforePlans=itineraryPanel;
 itineraryPanel=function(){return itineraryPanelBeforePlans().replace('<section class="card card-pad">','<section class="card card-pad">'+routePlanBar())};
 const heroBeforePlans=hero;
 hero=function(){const html=heroBeforePlans();return routePlanEntries().length>1?html.replace('<div class="row wrap">','<div class="row wrap"><span class="pill route-plan-current">'+esc(routePlanName())+'</span>'):html};
+// A plan-only change needs a single revision-checked write, not a reload of every
+// trip, expense, car, suggestion, vote, and packing catalog in the account.
+async function routePlanSave(next){
+ if(!isShared(next)||participantAccounts(next.people||[]).length)return saveTrip();
+ const remote=account.trips.get(next.id),actor=account.user?.id;
+ sortStopsBySchedule(next);applyRouteTimings(next);
+ const data=cloudData(next);
+ const revision=await checked(account.client.rpc('tt_save_trip',{t:next.id,expected_revision:remote.revision,trip_data:data,expenses:[],removed_ids:[]}));
+ if(account.user?.id!==actor)return;
+ account.trips.set(next.id,{...remote,data,revision});
+ const saved={...next,expenses:structuredClone(remote.expenses||[]),attachmentIds:[]};
+ if(state.trip===next)state.trip=saved;
+ state.trips=state.trips.map(t=>t.id===next.id?structuredClone(saved):t);
+}
 async function routePlanCommit(change){
  const current=state.trip,actor=account.user?.id,active=routePlanId(current);if(!current||!isTripAdmin(current)||account.busy)return false;
  let success=false;
+ const controls=$$('.route-plan-controls button,.route-plan-controls select');controls.forEach(b=>{b.disabled=true;b.setAttribute?.('aria-busy','true')});
  await accountTask(null,async()=>{
-  // Wait for an already-running route write before replacing the active trip object.
-  const pending=[...routeRequests.entries()].filter(([key])=>key.startsWith(current.id+'|')).map(([,job])=>job);
-  if(pending.length)await Promise.allSettled(pending);
+  // Only wait for a write already in progress, not an ORS request/preview. Requests
+  // on the old object cannot save after the active trip is replaced.
+  const pending=routeSaveRequests.get(current.id);
+  if(pending)await pending;
   const before=state.trip;if(!before||before.id!==current.id||account.user?.id!==actor||routePlanId(before)!==active||!isTripAdmin(before))throw new Error('El viaje ha cambiado. Vuelve a seleccionar la opción.');
   const next=structuredClone(before);if(change(next)===false)return;
-  try{state.trip=next;await saveTrip();success=true;closeModal();if(typeof routeWorkspaceState!=='undefined')routeWorkspaceState.day='all';render()}
+  try{state.trip=next;await routePlanSave(next);success=true;closeModal();if(typeof routeWorkspaceState!=='undefined')routeWorkspaceState.day='all';render()}
   catch(error){if(state.trip===next)state.trip=before;render();throw error}
- });return success;
+ });
+ controls.forEach(b=>{b.disabled=false;b.removeAttribute?.('aria-busy')});return success;
+}
+function routePlanRemoveProposal(s){
+ const a=modal('Descartar propuesta','<p>'+esc(s.stop.name)+'</p><p class="small muted">¿En qué opciones quieres descartar esta propuesta?</p>',[{id:'cancel',label:'Cancelar'},{id:'one',label:'Solo '+routePlanName(),class:'primary'},{id:'all',label:'Todas las opciones',class:'danger'}],'Propuesta');
+ a.cancel.onclick=closeModal;
+ a.one.onclick=()=>routePlanCommit(t=>routePlanExcludeProposal(t,s.id));
+ a.all.onclick=()=>accountTask(a.all,async()=>{
+  if(!confirm('¿Descartar definitivamente esta propuesta de todas las opciones y coches donde aparece? También se eliminará el material asociado únicamente a ella.'))return;
+  await reviewSuggestionCars(s,false);await refreshShared();closeModal();render();
+ });
 }
 function renameRoutePlan(){
  if(!isTripAdmin())return;const id=routePlanId(),a=modal('Nombre de la opción','<div class="field"><label for="route-plan-name">Nombre</label><input id="route-plan-name" maxlength="60" value="'+esc(routePlanName())+'" required></div>',[{id:'cancel',label:'Cancelar'},{id:'save',label:'Guardar',class:'primary'}],'Ruta');
@@ -92,5 +144,7 @@ const actionBeforeRoutePlans=handleAction;
 handleAction=async function(d){
  if(d.act==='duplicate-route-plan')return routePlanCommit(t=>{routePlanDuplicate(t);return true});
  if(d.act==='rename-route-plan')return renameRoutePlan();
+ if(d.act==='final-suggestion'&&d.choice==='no'&&isTripAdmin()&&routePlanEntries().length>1){const s=pendingSuggestions().find(p=>p.id===d.id);if(s)return routePlanRemoveProposal(s)}
  return actionBeforeRoutePlans(d);
 };
+

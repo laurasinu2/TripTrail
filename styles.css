@@ -831,14 +831,18 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 @media (pointer:coarse){.planner-grip{min-width:44px;min-height:44px}}
 
 
-/* Whole-itinerary alternatives, kept separate from per-leg route choices. */
-.route-plan-bar{padding:9px 10px;background:var(--surface-2);border:1px solid var(--control-line);border-radius:11px;margin:9px 0 10px;min-width:0}
-.route-plan-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
-.route-plan-head label{font-size:.77rem;font-weight:650;color:var(--text);margin:0}
-.route-plan-head .small{font-size:.69rem;white-space:nowrap}
-.route-plan-controls{display:flex;gap:5px;align-items:center;min-width:0}
-.route-plan-controls select{flex:1;min-width:0;width:0;min-height:36px;font-size:.81rem;padding:6px 8px}
-.route-plan-controls .route-plan-rename{min-width:36px;min-height:36px;flex-shrink:0}
-.route-plan-controls .route-plan-copy{flex-shrink:0;min-height:36px;padding:6px 8px;white-space:nowrap;font-size:.75rem}
+/* Compact itinerary selector lives in the route title row, not a second card. */
+.route-heading-main{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:1 1 100%;min-width:0;width:100%}
+.route-heading-main h2{flex:none}
+.route-plan-bar{display:flex;justify-content:flex-end;min-width:0;margin:0 0 8px}
+.route-heading-main .route-plan-bar{flex:0 1 240px;margin:0}
+.route-plan-controls{display:flex;align-items:center;justify-content:flex-end;gap:3px;min-width:0;width:100%;max-width:260px}
+.route-plan-controls select{flex:1 1 0;min-width:0;width:0;height:32px;min-height:32px;padding:3px 7px;border-radius:8px;font-size:.81rem;font-weight:650;text-overflow:ellipsis;background:var(--surface-2);border:1px solid var(--control-line)}
+.route-plan-controls .mini-btn{display:inline-grid;place-items:center;flex:none;width:32px;height:32px;min-width:32px;min-height:32px;padding:0;border-radius:8px;color:var(--text);background:var(--surface-2)}
+.route-plan-controls .mini-btn:disabled{opacity:.5;cursor:wait}
 .route-plan-current{font-weight:650;border:1px solid var(--brand)}
-@media (pointer:coarse){.route-plan-controls .route-plan-rename,.route-plan-controls .route-plan-copy,.route-plan-controls select{min-height:44px}}
+@media (pointer:coarse){.route-plan-controls .mini-btn{width:44px;height:44px;min-width:44px;min-height:44px}.route-plan-controls select{height:44px;min-height:44px}}
+
+.route-plan-controls .route-plan-copy[aria-busy=true] svg{opacity:.6;animation:route-plan-saving 1s ease-in-out infinite alternate}
+@keyframes route-plan-saving{to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.route-plan-controls .route-plan-copy[aria-busy=true] svg{animation:none}}

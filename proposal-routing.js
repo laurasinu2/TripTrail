@@ -1,7 +1,7 @@
 // Pending routes are a private preview; approvals remain the only way to change the itinerary.
 const proposalPlans=new Map(),proposalRequests=new Map();
 function proposalPlanKey(t=state.trip){return JSON.stringify({actor:account.user?.id,trip:t.id,route:routeSignature(t),dayStartTimes:t.dayStartTimes,stops:t.stops.map(s=>[s.id,s.date,s.time,s.arrivalAnchor,s.departureAnchor,s.dayAnchor,s.timeAnchor,s.isDeparture,s.insertAfter,s.activityMinutes,s.moments]),proposals:scheduledSuggestions().map(s=>[s.id,s.stop])})}
-function proposalPlanSlot(t=state.trip){return account.user?.id+'|'+t.id}
+function proposalPlanSlot(t=state.trip){return account.user?.id+'|'+t.id+'|'+(typeof routePlanId==='function'?routePlanId(t):'main')}
 function proposalView(t=state.trip){const plan=proposalPlans.get(proposalPlanSlot(t));return plan?.key===proposalPlanKey(t)?plan.trip:null}
 function proposalStops(t=state.trip){
  const pending=scheduledSuggestions().map(s=>({...structuredClone(s.stop),id:s.id,proposalId:s.id,createdBy:s.created_by}));

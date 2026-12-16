@@ -1,5 +1,5 @@
 // Route geometry stays separate from cached OSM tariff data.
-const routeRequests=new Map(),routeQuotes=new Map();let usageAdmin=false;const tollMapMarkers=[];
+const routeRequests=new Map(),routeQuotes=new Map(),routeSaveRequests=new Map();let usageAdmin=false;const tollMapMarkers=[];
 async function travelAPI(action,details={},signal){
  if(!account.client||!account.user)throw new Error('Inicia sesi\u00f3n para usar los servicios de rutas y b\u00fasqueda.');
  const {data,error}=await account.client.functions.invoke('travel-api',{body:{action,...details},signal});
@@ -37,7 +37,7 @@ fetchRoadRoute=async function(t=state.trip,{force=false}={}){
   if(routeSignature(t)!==signature)return null;
   const cache={provider:'ors',signature,geometry:legs.flatMap(l=>l.geometry.map(([lng,lat])=>[lat,lng])),legs,distanceKm:legs.reduce((s,l)=>s+l.distanceKm,0),durationSec:legs.reduce((s,l)=>s+l.durationSec,0),hasTolls:legs.some(l=>l.hasTolls),confirmedTollFree:legs.every(l=>l.confirmedTollFree),updatedAt:Date.now()};
   t.routeCache=cache;t.routeLegCache=legs;legs.forEach((l,i)=>{t.stops[i+1].routeKmFromPrevious=l.distanceKm;t.stops[i+1].routeDurationFromPrevious=l.durationSec});
-  if(typeof applyRouteTimings==='function')applyRouteTimings(t);if(t===state.trip){await saveTrip();const list=$('#routeStops');if(list){list.innerHTML=stopList(t.stops);bindCommon()}}return cache;
+  if(typeof applyRouteTimings==='function')applyRouteTimings(t);if(t===state.trip){const write=saveTrip();routeSaveRequests.set(t.id,write);try{await write}finally{if(routeSaveRequests.get(t.id)===write)routeSaveRequests.delete(t.id)}const list=$('#routeStops');if(list&&state.trip?.id===t.id&&routeSignature(state.trip)===signature){list.innerHTML=stopList(state.trip.stops);bindCommon()}}return cache;
  })();routeRequests.set(key,task);try{return await task}finally{routeRequests.delete(key)}
 };
 function quoteKey(t=state.trip){return account.user?.id+'|'+t.id+'|'+routeSignature(t)}
@@ -299,4 +299,5 @@ openDB=async function(){const result=await openDBWithoutPricingCleanup();for(con
 const accountButtonWithoutTravel=accountButton;
 accountButton=function(){return accountButtonWithoutTravel()+(usageAdmin?'<button class="btn ghost" data-act="travel-usage">Uso API</button>':'')};
 async function startTravel(){await window.startTripTrailAccounts();if(account.user){const actor=account.user.id;try{const result=await travelAPI('capabilities');if(account.user?.id===actor)usageAdmin=result.usageAdmin===true}catch{}if(account.user?.id===actor)render()}}
+
 

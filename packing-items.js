@@ -50,7 +50,7 @@ resetAccount=async function(user){clearPackingCatalog();return resetWithoutPacki
 const renderWithoutPackingCatalog=render;
 render=function(){
  const t=state.trip,result=renderWithoutPackingCatalog();
- if(t&&isShared(t)&&['equipaje','ruta','itinerario'].includes(state.tab)&&!packingCatalogFor(t)&&!packingCatalogError(t)&&!packingCatalogPending.has(packingCatalogKey(t))){
+ if(t&&isShared(t)&&['equipaje','ruta','itinerario'].includes(state.tab)&&!(state.tab!=='equipaje'&&typeof routePlanIsPaused==='function'&&routePlanIsPaused(t))&&!packingCatalogFor(t)&&!packingCatalogError(t)&&!packingCatalogPending.has(packingCatalogKey(t))){
   const actor=account.user?.id;
   loadPackingCatalog(t).then(()=>{if(account.user?.id===actor&&state.trip?.id===t.id&&['equipaje','ruta','itinerario'].includes(state.tab))render()});
  }

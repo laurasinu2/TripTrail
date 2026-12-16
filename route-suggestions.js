@@ -18,7 +18,7 @@ resetAccount=async function(user){
   account.suggestions=[];account.votes=[];suggestionMarkers.clear();
   return resetWithoutSuggestions(user);
 };
-function pendingSuggestions(){if(!isShared())return [];const group=id=>typeof tripGroup==='function'?tripGroup(id):id;return account.suggestions.filter(s=>s.status==='pending'&&group(s.trip_id)===group(state.trip.id)&&(typeof routePlanSuggestionMatches!=='function'||routePlanSuggestionMatches(s,state.trip))).map(s=>typeof routePlanProposalForView==='function'?routePlanProposalForView(s,state.trip):s)}
+function pendingSuggestions(){if(!isShared())return [];const group=id=>typeof tripGroup==='function'?tripGroup(id):id;return (typeof routePlanVisibleSuggestions==='function'?routePlanVisibleSuggestions(state.trip):account.suggestions).filter(s=>s.status==='pending'&&group(s.trip_id)===group(state.trip.id)&&(typeof routePlanSuggestionMatches!=='function'||routePlanSuggestionMatches(s,state.trip))).map(s=>typeof routePlanProposalForView==='function'?routePlanProposalForView(s,state.trip):s)}
 function proposalHasDay(s){return !!stopScheduleKey({date:s?.stop?.date,time:'00:00'})}
 function scheduledSuggestions(){return pendingSuggestions().filter(proposalHasDay)}
 function proposalDateLabel(s,shown){return proposalHasDay(s)?dateFmt(shown.date)+(shown.time?' - '+esc(shown.time):''):'Sin día asignado'}
@@ -29,7 +29,7 @@ function planSuggestion(s){
  a.save.onclick=()=>accountTask(a.save,async()=>{
   const day=$('#proposal-day').value;requireStopSchedule(day,'');
   await checked(account.client.rpc('tt_schedule_stop_proposal',{s:s.id,proposal_day:day}));
-  closeModal();if(typeof routePlanRefreshSuggestions==='function')await routePlanRefreshSuggestions();else await refreshShared();render();
+  closeModal();if(typeof routePlanRefreshSuggestions==='function')await routePlanRefreshSuggestions([s.id]);else await refreshShared();if(typeof routePlanAllowAutomatic==='function')routePlanAllowAutomatic(state.trip);render();
  });
 }
 function routeAccountColor(userId){
@@ -61,6 +61,7 @@ function suggestionDescription(s,includeLinks=true){
 }
 function suggestionCard(s){
   const shown=displayedSuggestion(s);
+  if(s._pendingSync)return '<article class="item suggestion-item" data-suggestion="'+esc(s.id)+'"><div class="suggestion-content"><div class="stop-num suggestion-number">?</div><div class="suggestion-summary"><strong>'+esc(stopDisplayIcon(s.stop))+' '+esc(s.stop.name)+'</strong><div class="small muted">'+proposalDateLabel(s,shown)+'</div><div class="small muted">Copia guardada · pendiente de sincronizar</div>'+ (typeof plannerActive==='function'&&plannerActive()?plannerCardDetails(shown):'')+'</div></div></article>';
   const votes=account.votes.filter(v=>v.suggestion_id===s.id),mine=votes.find(v=>v.user_id===account.user.id);
   const admin=isTripAdmin(),action=admin?'final-suggestion':'vote-suggestion';
   const approveLabel=admin?(proposalHasDay(s)?'Aceptar parada en la ruta':'Asignar día antes de aceptar'):'Votar a favor de la propuesta';

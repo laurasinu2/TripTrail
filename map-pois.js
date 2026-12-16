@@ -57,8 +57,8 @@ function openImmediateStop(point,existing=null){
    if(!shared||!account.user)throw new Error('Inicia sesión para proponer.');
    const reason=$('#now-reason').value.trim(),cost=Number($('#now-cost').value);
    if(!reason||!$('#now-cost').value||!Number.isFinite(cost)||cost<0||cost>9999999999.99)throw new Error('Completa el motivo y el coste.');
-   await checked(account.client.from('tt_suggestions').insert({trip_id:tripId,reason,estimated_cost:cost,stop:{...draft,...(typeof routePlanId==='function'?{routePlanId:routePlanId()}: {})}}));
-   await refreshShared();
+   if(typeof routePlanCreateSuggestion==='function'){await routePlanCreateSuggestion(t,{...draft,routePlanId:routePlanId(t)},reason,cost);if(typeof routePlanAllowAutomatic==='function')routePlanAllowAutomatic(t);}else await checked(account.client.from('tt_suggestions').insert({trip_id:tripId,reason,estimated_cost:cost,stop:{...draft,...(typeof routePlanId==='function'?{routePlanId:routePlanId()}: {})}}));
+   if(typeof routePlanCreateSuggestion!=='function')await refreshShared();
   }
   closeModal();state.tab='ruta';routeWorkspaceState.day=clock.date;render();
   const nav=modal(admin?'Parada guardada':'Propuesta enviada','<p>'+esc(name)+'</p><p class="small muted">'+(admin?'Salida registrada a las '+esc(clock.time)+'.':'Pendiente de autorización. Puedes navegar sin esperar a la aprobación.')+'</p><div id="now-navigation"></div>',[{id:'close',label:'Cerrar'}],'Ir ahora');
@@ -260,4 +260,5 @@ const renderBeforePoi=render;
 render=function(){detachPoiLayer();if(typeof frDetachOfficialMap==='function')frDetachOfficialMap();const result=renderBeforePoi();if(state.trip&&state.tab==='ruta')setupPoiFilters();if(state.trip&&typeof ttEnsureSummary==='function')ttEnsureSummary(state.trip).catch(e=>console.warn('Toll summary',e));return result};
 const initBeforePoi=initMap;
 initMap=async function(){const element=$('#map');await initBeforePoi();if(element?.isConnected&&state.map?._container===element&&poiState.selected.size)await syncPoiLayer()};
+
 

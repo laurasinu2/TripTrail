@@ -23,9 +23,10 @@ function routeWorkspaceButton(label,action){
 function workspaceDay(value){
   return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T12:00:00Z'))&&new Date(value+'T12:00:00Z').toISOString().slice(0,10)===value?value:'none';
 }
+function workspaceStopDay(s,t=state.trip){return typeof plannerActive==='function'&&plannerActive(t)?plannerDay(s):s.date}
 function workspaceMatches(day,filter){return filter==='all'||workspaceDay(day)===filter}
 function workspaceDates(trip,suggestions=[],preview=null){
-  const dates=new Set([...trip.stops,...(preview?.stops||[]),...suggestions.map(s=>s.stop)].map(s=>workspaceDay(s.date)).filter(d=>d!=='none'));
+  const dates=new Set([...trip.stops,...(preview?.stops||[]),...suggestions.map(s=>s.stop)].map(s=>workspaceDay(workspaceStopDay(s,trip))).filter(d=>d!=='none'));
   const start=workspaceDay(trip.startDate),end=workspaceDay(trip.endDate);
   if(start!=='none'&&end!=='none'&&start<=end){
     let d=new Date(start+'T12:00:00Z');
@@ -35,12 +36,12 @@ function workspaceDates(trip,suggestions=[],preview=null){
 }
 const workspaceCardBeforeFilter=stopCard;
 stopCard=function(stop){
-  return workspaceCardBeforeFilter(stop).replace(/<article class="item stop-item[^"]*"/,m=>m+' data-workspace-day="'+workspaceDay(stop.date)+'"').replace('<div class="stop-connector">','<div class="stop-connector" data-workspace-connector="'+workspaceDay(stop.date)+'">');
+  return workspaceCardBeforeFilter(stop).replace(/<article class="item stop-item[^"]*"/,m=>m+' data-workspace-day="'+workspaceDay(workspaceStopDay(stop))+'"').replace('<div class="stop-connector">','<div class="stop-connector" data-workspace-connector="'+workspaceDay(workspaceStopDay(stop))+'">');
 };
 const workspaceSuggestionBeforeFilter=suggestionCard;
 suggestionCard=function(s){
   const shown=displayedSuggestion(s);
-  return workspaceSuggestionBeforeFilter(s).replace('<article class="item suggestion-item"','<article class="item suggestion-item" data-workspace-day="'+(proposalHasDay(s)?workspaceDay(shown.date):'none')+'"');
+  return workspaceSuggestionBeforeFilter(s).replace('<article class="item suggestion-item"','<article class="item suggestion-item" data-workspace-day="'+(proposalHasDay(s)?workspaceDay(workspaceStopDay(shown)):'none')+'"');
 };
 // Use the original save/proposal flows and their permission checks; map clicks only prepare a draft.
 function workspacePointActions(shared,admin){
@@ -190,13 +191,14 @@ function setupRouteWorkspace(){
     const day=routeWorkspaceState.day;
     const cards=Array.from(routeList.querySelectorAll('[data-workspace-day]'));
     for(const card of cards)card.hidden=!workspaceMatches(card.dataset.workspaceDay,day);
+    for(const group of routeList.querySelectorAll('[data-planner-day]'))group.hidden=!workspaceMatches(group.dataset.plannerDay,day);
     for(const connector of routeList.querySelectorAll('[data-workspace-connector]')){
       const next=connector.nextElementSibling;
       connector.hidden=day!=='all'&&(connector.dataset.workspaceConnector!==day||!next||next.dataset.workspaceDay!==day);
     }
     for(const section of routeList.querySelectorAll('.unscheduled-proposals'))section.hidden=day!=='all'&&day!=='none';
     for(const placeholder of routeList.querySelectorAll('.empty'))placeholder.hidden=day!=='all';
-    empty.hidden=day==='all'||cards.some(card=>!card.hidden);
+    empty.hidden=day==='all'||cards.some(card=>!card.hidden)||Array.from(routeList.querySelectorAll('[data-planner-day]')).some(group=>!group.hidden);
   }
   function filterMap(fit=false){
     const map=state.map;
@@ -215,28 +217,28 @@ function setupRouteWorkspace(){
     const shown=stop=>preview?.stops.find(s=>s.id===stop.id)||stop;
     for(const marker of state.markers||[]){
       const stop=state.trip.stops.find(s=>s.id===marker._ttStopId);
-      visible(marker,all||!!stop&&workspaceMatches(shown(stop).date,day));
+      visible(marker,all||!!stop&&workspaceMatches(workspaceStopDay(shown(stop)),day));
     }
     if(typeof suggestionMarkers!=='undefined'&&typeof pendingSuggestions==='function'){
       for(const proposal of pendingSuggestions()){
-        const date=proposalHasDay(proposal)?displayedSuggestion(proposal).date:null;
+        const date=proposalHasDay(proposal)?workspaceStopDay(displayedSuggestion(proposal)):null;
         visible(suggestionMarkers.get(proposal.id),workspaceMatches(date,day));
       }
     }
     visible(state.polyline,all);
     for(const layer of map._ttProposalLayers||[]){
       const target=preview?.stops.find(s=>s.id===layer._ttToId);
-      const show=all||!!target&&workspaceMatches(target.date,day);
+      const show=all||!!target&&workspaceMatches(workspaceStopDay(target),day);
       visible(layer,show);
       if(show&&!all&&layer.getLatLngs)points.push(...layer.getLatLngs());
     }
-    if(typeof tollMapMarkers!=='undefined')for(const marker of tollMapMarkers){const to=state.trip.stops.find(s=>s.id===marker._ttTollToId);visible(marker,all||!!to&&workspaceMatches(shown(to).date,day))}
+    if(typeof tollMapMarkers!=='undefined')for(const marker of tollMapMarkers){const to=state.trip.stops.find(s=>s.id===marker._ttTollToId);visible(marker,all||!!to&&workspaceMatches(workspaceStopDay(shown(to)),day))}
     if(typeof frDrawOfficialMarkers==='function')frDrawOfficialMarkers(map,state.trip);
     // Keep confirmed incoming legs for the selected arrival day. Never invent or request geometry.
     if(!all&&day!=='none'&&typeof savedRouteLeg==='function'&&typeof L!=='undefined'){
       const t=state.trip;
       for(let i=1;i<t.stops.length;i++){
-        const to=t.stops[i];if(!workspaceMatches(shown(to).date,day))continue;
+        const to=t.stops[i];if(!workspaceMatches(workspaceStopDay(shown(to)),day))continue;
         const leg=savedRouteLeg(t,t.stops[i-1],to);
         if(!leg?.geometry?.length)continue;
         const geometry=leg.geometry.map(([lng,lat])=>[lat,lng]);
@@ -360,7 +362,9 @@ render=function(){
   routeWorkspaceObserver?.disconnect();routeWorkspaceObserver=null;routeWorkspaceRefresh=null;
   cancelWorkspaceSearch();
   if(!state.trip||state.tab!=='ruta')Object.assign(routeWorkspaceState,{expanded:null,stopsOpen:true,infoOpen:false,day:'all',tripKey:null});
+  const scrollBefore=document.getElementById('workspace-stops')?.scrollTop||0;
   const result=renderWithoutWorkspace();
-  if(state.trip&&state.tab==='ruta')setupRouteWorkspace();
+  if(state.trip&&state.tab==='ruta'){setupRouteWorkspace();const pane=document.getElementById('workspace-stops');if(pane)pane.scrollTop=scrollBefore}
   return result;
 };
+

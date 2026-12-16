@@ -59,6 +59,7 @@ saveTrip=async function(){if(state.trip){sortStopsBySchedule(state.trip);applyRo
 const stopWithoutLegTimes=openStopModal;
 openStopModal=function(stop=null){
  stopWithoutLegTimes(stop);if(!$('#s-time'))return;$('#modal').dataset.insertAfter=stop?.insertAfter||'';
+ if(typeof plannerActive==='function'&&plannerActive()){setupDayPlannerForm(stop);return}
  const proposalForm=$('#modal').dataset.suggestion==='true';
  const contextStops=stop?.proposalId&&typeof proposalStops==='function'?proposalStops():state.trip.stops;
  const index=stop?.insertAfter?contextStops.findIndex(s=>s.id===stop.insertAfter)+1:contextStops.findIndex(s=>s.id===(stop?.proposalId||stop?.id)),previous=index>0?contextStops[index-1]:index<0?contextStops.at(-1):null;
@@ -120,7 +121,7 @@ openStopModal=function(stop=null){
 const cardWithoutConnectors=stopCard;
 stopCard=function(stop){
  let html=cardWithoutConnectors(stop);
- if(stop.nextDeparture)html=html.replace('</h4>',`</h4><span class="small muted">Salida siguiente: ${esc(stop.nextDeparture.replace('T',' '))}${stop.id===state.trip.stops[0]?.id||state.trip.stops[state.trip.stops.findIndex(s=>s.id===stop.id)+1]?.immediateDeparture?'':' (+2 h m\u00edn.)'}</span>`);
+ if(stop.nextDeparture&&!(typeof plannerActive==='function'&&plannerActive()&&state.tab==='ruta'))html=html.replace('</h4>',`</h4><span class="small muted">Salida siguiente: ${esc(stop.nextDeparture.replace('T',' '))}${(typeof plannerActive==='function'&&plannerActive())||stop.id===state.trip.stops[0]?.id||state.trip.stops[state.trip.stops.findIndex(s=>s.id===stop.id)+1]?.immediateDeparture?'':' (+2 h m\u00edn.)'}</span>`);
  if(stop.immediateDeparture&&stop.departureAnchor)html=html.replace('</h4>','</h4><span class="pill immediate-stop">Ir ahora · '+esc(stop.departureAnchor.replace('T',' '))+'</span>');
  if(stop._preview)html=html.replace('</h4>','</h4><span class="small muted">Horario provisional con propuestas</span>');
  const i=state.trip.stops.findIndex(s=>s.id===stop.id),next=state.trip.stops[i+1];
@@ -136,4 +137,5 @@ handleAction=async function(d){
 };
 
 const renderWithoutTimeline=render;
-render=function(){if(state.trip){if(state.trip.timelineVersion!==2){state.trip.timelineVersion=2;state.trip.stopOrder='automatic'}sortStopsBySchedule(state.trip);applyRouteTimings(state.trip)}return renderWithoutTimeline()};
+render=function(){if(state.trip){if(typeof initializeDayPlanner==='function')initializeDayPlanner(state.trip);else if(state.trip.timelineVersion!==2){state.trip.timelineVersion=2;state.trip.stopOrder='automatic'}sortStopsBySchedule(state.trip);applyRouteTimings(state.trip)}return renderWithoutTimeline()};
+

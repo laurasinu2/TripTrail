@@ -49,7 +49,7 @@ function openImmediateStop(point,existing=null){
   if(admin){
    const before=structuredClone(t);
    try{
-    if(original)Object.assign(original,draft);
+    if(original)Object.assign(original,draft,{activityMinutes:original.activityMinutes,moments:original.moments});
     else t.stops.push({...draft,id:uid(),kmFromPrevious:0,routeKmFromPrevious:0,routeDurationFromPrevious:0});
     t.stopOrder='automatic';invalidateRoadRoute(t);await saveTrip();
    }catch(error){if(state.trip===t)Object.assign(t,before);throw error}
@@ -260,3 +260,4 @@ const renderBeforePoi=render;
 render=function(){detachPoiLayer();if(typeof frDetachOfficialMap==='function')frDetachOfficialMap();const result=renderBeforePoi();if(state.trip&&state.tab==='ruta')setupPoiFilters();if(state.trip&&typeof ttEnsureSummary==='function')ttEnsureSummary(state.trip).catch(e=>console.warn('Toll summary',e));return result};
 const initBeforePoi=initMap;
 initMap=async function(){const element=$('#map');await initBeforePoi();if(element?.isConnected&&state.map?._container===element&&poiState.selected.size)await syncPoiLayer()};
+

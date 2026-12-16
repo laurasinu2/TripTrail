@@ -1,17 +1,17 @@
 // Pending routes are a private preview; approvals remain the only way to change the itinerary.
 const proposalPlans=new Map(),proposalRequests=new Map();
-function proposalPlanKey(t=state.trip){return JSON.stringify({actor:account.user?.id,trip:t.id,route:routeSignature(t),stops:t.stops.map(s=>[s.id,s.date,s.time,s.arrivalAnchor,s.departureAnchor,s.dayAnchor,s.timeAnchor,s.isDeparture,s.insertAfter]),proposals:scheduledSuggestions().map(s=>[s.id,s.stop])})}
+function proposalPlanKey(t=state.trip){return JSON.stringify({actor:account.user?.id,trip:t.id,route:routeSignature(t),dayStartTimes:t.dayStartTimes,stops:t.stops.map(s=>[s.id,s.date,s.time,s.arrivalAnchor,s.departureAnchor,s.dayAnchor,s.timeAnchor,s.isDeparture,s.insertAfter,s.activityMinutes,s.moments]),proposals:scheduledSuggestions().map(s=>[s.id,s.stop])})}
 function proposalPlanSlot(t=state.trip){return account.user?.id+'|'+t.id}
 function proposalView(t=state.trip){const plan=proposalPlans.get(proposalPlanSlot(t));return plan?.key===proposalPlanKey(t)?plan.trip:null}
 function proposalStops(t=state.trip){
  const pending=scheduledSuggestions().map(s=>({...structuredClone(s.stop),id:s.id,proposalId:s.id,createdBy:s.created_by}));
- return automaticStopOrder([...structuredClone(t.stops),...pending]);
+ const entries=[...structuredClone(t.stops),...pending];return typeof plannerActive==='function'&&plannerActive(t)?plannerOrdered(entries):automaticStopOrder(entries);
 }
 async function calculateProposalPreview(t=state.trip){
  if(!scheduledSuggestions().length)return null;
  const key=proposalPlanKey(t),slot=proposalPlanSlot(t),existing=proposalView(t);if(existing)return existing;if(proposalRequests.has(key))return proposalRequests.get(key);
  const task=(async()=>{
-  const virtual={...structuredClone(t),stops:proposalStops(t),stopOrder:'automatic',timelineVersion:2},previous=proposalPlans.get(slot)?.trip;
+  const virtual={...structuredClone(t),stops:proposalStops(t),stopOrder:t.stopOrder||'automatic',timelineVersion:t.timelineVersion||2},previous=proposalPlans.get(slot)?.trip;
   if(previous){virtual.routeLegCache=[...(previous.routeCache?.legs||[]),...(t.routeCache?.legs||[]),...(t.routeLegCache||[])];if(previous.routeCache?.signature===routeSignature(virtual))virtual.routeCache=structuredClone(previous.routeCache)}
   await fetchRoadRoute(virtual);applyRouteTimings(virtual);
   let affected=false;
@@ -33,7 +33,7 @@ initMap=async function(){
    const layer=L.polyline(leg.geometry.map(([lng,lat])=>[lat,lng]),{color:routeAccountColor(author),weight:4,opacity:.85,dashArray:'6 8',interactive:false}).addTo(map);layer._ttToId=to.id;(map._ttProposalLayers||=[]).push(layer);
   }
   const list=$('#routeStops');if(list){list.innerHTML=stopList(state.trip.stops);bindCommon()}
-  const status=$('#proposal-route-status');if(status)status.textContent='Propuestas ORS: '+num(preview.routeCache?.distanceKm||0)+' km, '+fmtDuration(preview.routeCache?.durationSec||0)+'. Horarios provisionales; 2 h entre llegada y siguiente salida.';
+  const status=$('#proposal-route-status');if(status)status.textContent='Propuestas ORS: '+num(preview.routeCache?.distanceKm||0)+' km, '+fmtDuration(preview.routeCache?.durationSec||0)+'. Horarios provisionales según la duración de cada actividad.';
  }catch(error){const status=$('#proposal-route-status');if(status&&element.isConnected)status.textContent='No se pudo calcular la propuesta: '+error.message}
 };
 const panelWithoutProposalStatus=routePanel;
@@ -50,3 +50,4 @@ initMap=async function(){
  if(typeof ttSyncLegPreview==='function')ttSyncLegPreview();
 };
 startTravel().catch(error=>alert(error.message));
+

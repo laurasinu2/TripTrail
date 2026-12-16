@@ -801,3 +801,31 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
  .tt-leg-panel .tt-leg-option{padding:9px}
 }
 @media print{.tt-leg-panel{display:none!important}}
+
+
+/* Day planner: compact separators and reorder handles inside the existing route drawer. */
+.planner-day-group{margin:0 0 12px;min-width:0}
+.planner-day-group[hidden],.planner-duration[hidden],.planner-moment-field[hidden]{display:none!important}
+.planner-day-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 2px 6px;border-bottom:1px solid var(--control-line);margin-bottom:7px}
+.planner-day-head>div{display:flex;flex-direction:column;min-width:0;gap:2px}
+.planner-day-head>div>strong{font-size:.87rem;color:var(--text)}
+.planner-day-head>div>span,.planner-day-start{font-size:.72rem;color:var(--muted)}
+.planner-day-start{display:flex;align-items:center;gap:5px;flex-shrink:0;white-space:nowrap;margin:0}
+.planner-day-start input{width:auto;min-width:84px;max-width:107px;min-height:32px;padding:4px 5px;font-size:.78rem;color:var(--text);border-radius:8px}
+.planner-day-drop{height:9px;border-radius:4px;margin:2px 0}
+.planner-empty{padding:9px 5px;margin:0}
+.stop-item[data-planner-id] h4{display:flex;align-items:center;justify-content:space-between;gap:5px}
+.planner-grip{flex:none;display:inline-grid;place-items:center;min-width:34px;min-height:34px;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);font-size:23px;line-height:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.planner-grip:hover,.planner-grip:focus-visible{border-color:var(--control-line);color:var(--text);background:var(--surface)}
+.planner-grip:active{cursor:grabbing}
+.planner-card-times{font-size:.75rem;line-height:1.45;color:var(--muted);margin:2px 0 4px;overflow-wrap:anywhere}
+.planner-card-times strong{color:var(--text);font-weight:600}
+.planner-next,.planner-conflict{display:block}.planner-conflict{color:#e5a84e}
+.planner-card-moments{display:flex;gap:5px;font-size:.95rem;margin-top:3px}
+.planner-moments{display:flex;gap:6px;flex-wrap:wrap;margin-top:3px}
+.planner-moment{min-width:44px;min-height:44px;padding:4px;background:var(--surface);border:1px solid var(--control-line);border-radius:10px;font-size:21px;cursor:pointer;opacity:.65}
+.planner-moment[aria-pressed=true]{border:2px solid var(--brand);background:color-mix(in srgb,var(--brand) 18%,var(--surface));opacity:1}
+.planner-duration-inputs{display:flex;gap:8px;align-items:center}.planner-duration-inputs input{width:85px;min-width:0}
+.planner-drag-active{user-select:none;-webkit-user-select:none;cursor:grabbing}.planner-dragging{opacity:.42;outline:1px dashed var(--brand)}
+.planner-drop-before{box-shadow:0 -4px 0 #facc15!important}.planner-drop-end{background:#facc15;height:9px}.planner-drag-active .planner-day-drop:not(.planner-drop-end){background:color-mix(in srgb,var(--brand) 13%,transparent)}
+@media (pointer:coarse){.planner-grip{min-width:44px;min-height:44px}}

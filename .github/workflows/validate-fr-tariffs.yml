@@ -13,6 +13,7 @@ jobs:
       - run: node tests/fr-tariffs.cjs
       - run: node tests/fr-stations-map.cjs
       - run: node tests/leg-choices.cjs
+      - run: node tests/day-planner.cjs
       - run: node tools/package-pages.mjs
       - run: node tests/fr-tariffs-snapshots.cjs
 
@@ -26,3 +27,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Store SHA-256 verified French tariff snapshots"
           git push origin HEAD:refs/heads/feature/peajes-francia
+

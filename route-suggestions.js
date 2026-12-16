@@ -18,7 +18,7 @@ resetAccount=async function(user){
   account.suggestions=[];account.votes=[];suggestionMarkers.clear();
   return resetWithoutSuggestions(user);
 };
-function pendingSuggestions(){if(!isShared())return [];const group=id=>typeof tripGroup==='function'?tripGroup(id):id;return account.suggestions.filter(s=>s.status==='pending'&&group(s.trip_id)===group(state.trip.id))}
+function pendingSuggestions(){if(!isShared())return [];const group=id=>typeof tripGroup==='function'?tripGroup(id):id;return account.suggestions.filter(s=>s.status==='pending'&&group(s.trip_id)===group(state.trip.id)&&(typeof routePlanSuggestionMatches!=='function'||routePlanSuggestionMatches(s,state.trip)))}
 function proposalHasDay(s){return !!stopScheduleKey({date:s?.stop?.date,time:'00:00'})}
 function scheduledSuggestions(){return pendingSuggestions().filter(proposalHasDay)}
 function proposalDateLabel(s,shown){return proposalHasDay(s)?dateFmt(shown.date)+(shown.time?' - '+esc(shown.time):''):'Sin día asignado'}

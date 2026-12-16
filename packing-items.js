@@ -92,7 +92,7 @@ function proposalPackingButton(s){
 function packingGroups(t=state.trip){return [{id:null,name:'Sin contenedor'},...packingContainers(t)]}
 function packingCanEditContainer(g){return isTripAdmin()||!g.legacy&&g.createdBy===account.user?.id}
 function packingContainerOptions(id=null){return packingGroups().map(g=>'<option value="'+esc(g.id||'')+'" '+(g.id===id?'selected':'')+'>'+esc(g.name)+'</option>').join('')}
-function packingRowsHTML(items){return items.map(i=>'<div class="packing-row '+(i.packed?'is-packed':'')+'"><label><input type="checkbox" data-packing-check="'+esc(i.id)+'" '+(i.packed?'checked':'')+'><span>'+esc(i.title)+' '+packingScopeBadge(packingEffectiveScope(i))+'<small class="packing-associations">'+esc(packingStopIds(i).map(id=>packingActivity(id)?.name).filter(Boolean).join(' · '))+'</small></span></label>'+(packingCanRemove(i)?'<button class="mini-btn" data-act="edit-packing-item" data-id="'+esc(i.id)+'" title="Editar objeto">✎</button><button class="mini-btn" data-act="remove-packing" data-id="'+esc(i.id)+'" title="Eliminar objeto">&times;</button>':'')+'</div>').join('')}
+function packingRowsHTML(items){return items.map(i=>'<div class="packing-row '+(i.packed?'is-packed':'')+'"><label><input type="checkbox" data-packing-check="'+esc(i.id)+'" '+(i.packed?'checked':'')+'><span>'+esc(i.title)+' '+packingScopeBadge(packingEffectiveScope(i))+'<small class="packing-associations">'+esc(packingStopIds(i).map(id=>packingActivity(id)?.name||(typeof routePlanFindStoredStop==='function'?(()=>{const found=routePlanFindStoredStop(id);return found?found.stop.name+' ('+found.option.name+')':''})():'')).filter(Boolean).join(' · '))+'</small></span></label>'+(packingCanRemove(i)?'<button class="mini-btn" data-act="edit-packing-item" data-id="'+esc(i.id)+'" title="Editar objeto">✎</button><button class="mini-btn" data-act="remove-packing" data-id="'+esc(i.id)+'" title="Eliminar objeto">&times;</button>':'')+'</div>').join('')}
 function packingPanel(){
  if(isShared()&&!packingCatalogFor(state.trip))return '<section class="card card-pad packing-panel"><h2>Equipaje</h2><p class="small muted">'+esc(packingCatalogError()||'Cargando equipaje compartido…')+'</p><p class="small muted">Los datos anteriores se conservan. Se necesita el catálogo compartido antes de editar.</p><button class="btn" data-act="refresh-packing-catalog">Actualizar</button></section>';
  const items=packingItems(),done=items.filter(i=>i.packed).length;
@@ -287,13 +287,14 @@ async function changePacking(action,item){
   }catch(error){trip.packingItems=before;throw error}
  }
 }
+function stopScopeCars(){return typeof routePlanEligibleCars==='function'?routePlanEligibleCars():groupCars()}
 function stopCarIds(stop){
- if(stop?.carTargets)return stop.carTargets;
- const cars=groupCars();if(!stop?.id)return cars.map(c=>c.trip_id);
+ if(stop?.carTargets)return stop.carTargets.filter(id=>stopScopeCars().some(c=>c.trip_id===id));
+ const cars=stopScopeCars();if(!stop?.id)return cars.map(c=>c.trip_id);
  return cars.filter(c=>(c.trip_id===state.trip.id?state.trip:state.trips.find(t=>t.id===c.trip_id))?.stops.some(s=>s.id===stop.id)).map(c=>c.trip_id);
 }
 function stopCarFields(stop,form=false){
- const cars=groupCars(),chosen=stopCarIds(stop),all=cars.every(c=>chosen.includes(c.trip_id)),key=form?'draft':stop.id;
+ const cars=stopScopeCars(),chosen=stopCarIds(stop),all=cars.every(c=>chosen.includes(c.trip_id)),key=form?'draft':stop.id;
  return `<fieldset class="stop-car-choices" data-stop-car-scope="${esc(key)}"><legend class="small muted">Parada para</legend><label class="car-chip"><input type="checkbox" data-stop-car-all ${all?'checked':''}><span>Todos</span></label>${cars.map(c=>`<label class="car-chip"><input type="checkbox" data-stop-car-id="${c.trip_id}" ${chosen.includes(c.trip_id)?'checked':''}><span>${esc(carName(c.trip_id))}</span></label>`).join('')}${form?'':`<button type="button" class="mini-btn" data-act="apply-stop-cars" data-id="${esc(stop.id)}">Guardar</button>`}</fieldset>`;
 }
 function selectedStopCars(field){return [...field.querySelectorAll('[data-stop-car-id]')].filter(i=>i.checked).map(i=>i.dataset.stopCarId)}
@@ -308,6 +309,7 @@ function collectStopCars(){const field=$('[data-stop-car-scope="draft"]');return
 async function saveStopCars(stop,targets){
  if(!isTripAdmin())throw new Error('Solo el admin puede asignar paradas a coches.');
  if(!targets.length)throw new Error('Selecciona al menos un coche.');
+ if(targets.some(id=>!stopScopeCars().some(c=>c.trip_id===id)))throw new Error('Ese coche tiene otra opción de ruta activa.');
  const t=state.trip,actor=account.user?.id,revisions=Object.fromEntries(groupCars().map(c=>[c.trip_id,account.trips.get(c.trip_id)?.revision]));
  await checked(account.client.rpc('tt_set_stop_cars',{t:t.id,stop_data:stop,car_trips:targets,expected_revisions:revisions,source_data:cloudData(t)}));
  if(account.user?.id!==actor)return;await refreshShared();
@@ -316,7 +318,7 @@ let stopScopeSave=null;
 const saveWithoutStopCars=saveTrip;
 saveTrip=async function(){
  const ctx=stopScopeSave;
- if(ctx&&!ctx.claimed&&ctx.trip===state.trip&&isShared()&&isTripAdmin()&&groupCars().length>1){
+ if(ctx&&!ctx.claimed&&ctx.trip===state.trip&&isShared()&&isTripAdmin()&&stopScopeCars().length>1){
   ctx.claimed=true;sortStopsBySchedule(state.trip);const stop=state.trip.stops.find(s=>ctx.id?s.id===ctx.id:!ctx.before.has(s.id));if(!stop)throw new Error('No se encuentra la parada para compartir.');
   try{await saveStopCars(stop,ctx.targets)}catch(error){if(account.user?.id===ctx.actor){const remote=account.trips.get(ctx.trip.id);state.trip=remote?structuredClone({...remote.data,id:ctx.trip.id,expenses:remote.expenses||[]}):ctx.trip}throw error}return;
  }
@@ -325,7 +327,7 @@ saveTrip=async function(){
 const openWithoutStopCars=openStopModal;
 openStopModal=function(stop=null){
  openWithoutStopCars(stop);
- if(!$('#s-name')||!isTripAdmin()||$('#modal').dataset.suggestion==='true'||groupCars().length<2)return;
+ if(!$('#s-name')||!isTripAdmin()||$('#modal').dataset.suggestion==='true'||stopScopeCars().length<2)return;
  $('#s-address').closest('.field').insertAdjacentHTML('beforebegin',`<details class="stop-car-editor"><summary class="small">Coches de esta parada</summary>${stopCarFields(stop,true)}</details>`);bindStopCarFields();
  const button=$('[data-modal-action="save"]'),save=button.onclick;
  button.onclick=async()=>{
@@ -337,7 +339,7 @@ openStopModal=function(stop=null){
 const cardWithoutPacking=stopCard;
 stopCard=function(stop){
  let html=cardWithoutPacking(stop),buttons=`<button type="button" class="mini-btn" data-act="stop-packing" data-id="${esc(stop.id)}" aria-label="Equipaje para ${esc(stop.name)}" title="Equipaje para esta actividad">${packingIcon()}</button>`;
- if(isTripAdmin()&&groupCars().length>1)buttons+=`<details class="stop-car-picker"><summary class="mini-btn" aria-label="Coches de ${esc(stop.name)}" title="Coches de esta parada"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 10 2-6h12l2 6M3 10h18v9H3zM6 19v3m12-3v3M6 14h2m8 0h2"/></svg></summary><div class="stop-car-popover">${stopCarFields(stop)}</div></details>`;
+ if(isTripAdmin()&&stopScopeCars().length>1)buttons+=`<details class="stop-car-picker"><summary class="mini-btn" aria-label="Coches de ${esc(stop.name)}" title="Coches de esta parada"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 10 2-6h12l2 6M3 10h18v9H3zM6 19v3m12-3v3M6 14h2m8 0h2"/></svg></summary><div class="stop-car-popover">${stopCarFields(stop)}</div></details>`;
  if(!stop._preview&&state.trip.stops.some(s=>s.id===stop.id))html=html.replace('</div><div class="item-actions">',packingStopListHTML(stop)+'</div><div class="item-actions">');
  return html.replace('<div class="item-actions">','<div class="item-actions">'+buttons);
 };

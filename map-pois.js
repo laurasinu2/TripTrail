@@ -57,7 +57,7 @@ function openImmediateStop(point,existing=null){
    if(!shared||!account.user)throw new Error('Inicia sesión para proponer.');
    const reason=$('#now-reason').value.trim(),cost=Number($('#now-cost').value);
    if(!reason||!$('#now-cost').value||!Number.isFinite(cost)||cost<0||cost>9999999999.99)throw new Error('Completa el motivo y el coste.');
-   await checked(account.client.from('tt_suggestions').insert({trip_id:tripId,reason,estimated_cost:cost,stop:draft}));
+   await checked(account.client.from('tt_suggestions').insert({trip_id:tripId,reason,estimated_cost:cost,stop:{...draft,...(typeof routePlanId==='function'?{routePlanId:routePlanId()}: {})}}));
    await refreshShared();
   }
   closeModal();state.tab='ruta';routeWorkspaceState.day=clock.date;render();

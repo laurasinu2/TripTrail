@@ -11,7 +11,7 @@ function ttCommonCars(t,key){
  if(!t||!key)return [];
  const group=typeof groupCars==='function'?groupCars(t.id):[],root=typeof tripGroup==='function'?tripGroup(t.id):t.id;
  const ids=[...new Set([t.id,...group.map(c=>c.trip_id)])].sort((a,b)=>Number(b===root)-Number(a===root)||String(a).localeCompare(String(b)));
- return ids.map(id=>id===t.id?t:state.trips.find(s=>s.id===id)).filter(s=>s&&ttAdjacentPair(s,key));
+ return ids.map(id=>id===t.id?t:state.trips.find(s=>s.id===id)).filter(s=>s&&(typeof routePlanCompatible!=='function'||routePlanCompatible(t,s))&&ttAdjacentPair(s,key));
 }
 function ttValidLeg(l){return !!l&&Array.isArray(l.geometry)&&l.geometry.length>=2&&l.geometry.every(tollValidCoord)&&Number.isFinite(l.distanceKm)&&l.distanceKm>=0&&Number.isFinite(l.durationSec)&&l.durationSec>=0}
 function ttChoice(t,from,to){
@@ -202,6 +202,7 @@ async function ttSaveLegChoice(t,from,to,option){
    const remote=account.trips.get(original.id);
    if(!remote||remote.admin_id!==actor)throw new Error('Sin permisos');
    const copy={...structuredClone(remote.data),id:remote.id,expenses:structuredClone(remote.expenses),attachmentIds:[]};
+   if(typeof routePlanCompatible==='function'&&!routePlanCompatible(t,copy))throw new Error('El otro coche ha cambiado de opción');
    if(!ttInstallChoice(copy,key,choice))throw new Error('Las paradas han cambiado');
    await checked(account.client.rpc('tt_save_trip',{t:copy.id,expected_revision:remote.revision,trip_data:cloudData(copy),expenses:[],removed_ids:[]}));
   }catch(e){failed.push(carName(original.id)+': '+e.message)}

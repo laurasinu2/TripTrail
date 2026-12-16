@@ -14,6 +14,7 @@ jobs:
       - run: node tests/fr-stations-map.cjs
       - run: node tests/leg-choices.cjs
       - run: node tests/day-planner.cjs
+      - run: node tests/route-plans.cjs
       - run: node tools/package-pages.mjs
       - run: node tests/fr-tariffs-snapshots.cjs
 

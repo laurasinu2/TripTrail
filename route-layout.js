@@ -100,7 +100,7 @@ function setupRouteWorkspace(){
   const stops=grid?.querySelector('#routeStops')?.closest('section');
   if(!shell||!grid||!stops)return;
   if(routeWorkspaceState.expanded===null)routeWorkspaceState.expanded=window.matchMedia?.('(min-width: 901px)').matches===true;
-  const tripKey=typeof tripGroup==='function'?tripGroup(state.trip.id):state.trip.id;
+  const tripKey=(typeof tripGroup==='function'?tripGroup(state.trip.id):state.trip.id)+'|'+state.trip.id+'|'+(typeof routePlanId==='function'?routePlanId():'main');
   if(routeWorkspaceState.tripKey!==tripKey){routeWorkspaceState.tripKey=tripKey;routeWorkspaceState.day='all'}
   shell.classList.add('route-workspace-shell');panel.classList.add('route-workspace-panel');
   grid.classList.add('route-workspace-grid');stops.classList.add('route-workspace-stops');stops.id='workspace-stops';

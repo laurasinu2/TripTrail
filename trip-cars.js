@@ -104,21 +104,23 @@ async function openCarManager(){
     closeModal();render();
   });
 }
+function suggestionEligibleCars(s){return typeof routePlanSuggestionCars==='function'?routePlanSuggestionCars(s):groupCars(s.trip_id)}
 function selectedSuggestionCars(s){
-  if(!tripCars.targets.has(s.id))tripCars.targets.set(s.id,new Set([s.trip_id]));
-  const valid=new Set(groupCars(s.trip_id).map(c=>c.trip_id));for(const id of tripCars.targets.get(s.id))if(!valid.has(id))tripCars.targets.get(s.id).delete(id);
+  if(!tripCars.targets.has(s.id)){const cars=suggestionEligibleCars(s),preferred=cars.find(c=>c.trip_id===s.trip_id)||cars.find(c=>c.trip_id===state.trip.id)||cars[0];tripCars.targets.set(s.id,new Set(preferred?[preferred.trip_id]:[]))}
+  const valid=new Set(suggestionEligibleCars(s).map(c=>c.trip_id));for(const id of tripCars.targets.get(s.id))if(!valid.has(id))tripCars.targets.get(s.id).delete(id);
+  if(valid.size===1)tripCars.targets.set(s.id,new Set(valid));
   return tripCars.targets.get(s.id);
 }
 function suggestionCarChoices(s){
-  if(!isTripAdmin()||groupCars(s.trip_id).length<2)return '';
-  const cars=groupCars(s.trip_id),selected=selectedSuggestionCars(s);
+  if(!isTripAdmin()||suggestionEligibleCars(s).length<2)return '';
+  const cars=suggestionEligibleCars(s),selected=selectedSuggestionCars(s);
   return `<div class="suggestion-car-choices" role="group" aria-label="Coches para esta parada"><span class="small muted">Aplicar a:</span><button type="button" class="car-chip" data-act="toggle-suggestion-car" data-id="${s.id}" data-car="all" aria-pressed="${cars.every(c=>selected.has(c.trip_id))}">Todos</button>${cars.map(c=>`<button type="button" class="car-chip" style="--car-color:${routeAccountColor(c.trip_id)}" data-act="toggle-suggestion-car" data-id="${s.id}" data-car="${c.trip_id}" aria-pressed="${selected.has(c.trip_id)}">${esc(carName(c.trip_id))}</button>`).join('')}</div>`;
 }
 async function reviewSuggestionCars(s,accept){
   if(!isTripAdmin())throw new Error('Solo el admin puede decidir.');
   if(!tripCars.rows.some(c=>c.trip_id===s.trip_id))return checked(account.client.rpc('tt_review_stop',{s:s.id,accept_stop:accept}));
   const chosen=[...selectedSuggestionCars(s)];
-  if(accept&&!chosen.length)throw new Error('Selecciona al menos un coche.');
+  if(accept&&!chosen.length)throw new Error('Selecciona al menos un coche con esta opción activa.');
   await checked(account.client.rpc('tt_review_stop_cars',{s:s.id,accept_stop:accept,car_trips:accept?chosen:[]}));
   tripCars.targets.delete(s.id);
 }
@@ -128,7 +130,7 @@ handleAction=async function(d){
   if(d.act==='toggle-suggestion-car'){
     if(!isTripAdmin())return;
     const suggestion=pendingSuggestions().find(s=>s.id===d.id);if(!suggestion)return;
-    const choices=selectedSuggestionCars(suggestion),cars=groupCars(suggestion.trip_id);
+    const choices=selectedSuggestionCars(suggestion),cars=suggestionEligibleCars(suggestion);
     if(d.car==='all'){
       const all=cars.every(c=>choices.has(c.trip_id));choices.clear();if(!all)cars.forEach(c=>choices.add(c.trip_id));
     }else if(cars.some(c=>c.trip_id===d.car)){

@@ -846,3 +846,5 @@ input[type=file]::file-selector-button{border:1px solid var(--control-line);bord
 .route-plan-controls .route-plan-copy[aria-busy=true] svg{opacity:.6;animation:route-plan-saving 1s ease-in-out infinite alternate}
 @keyframes route-plan-saving{to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.route-plan-controls .route-plan-copy[aria-busy=true] svg{animation:none}}
+
+.tt-tunnel-ticket-alert{border:1px solid #e8ad39;background:rgba(232,173,57,.15);border-radius:8px;padding:8px;margin:6px 0;color:var(--text);font-weight:700;line-height:1.35}.tt-tunnel-ticket-marker{outline:2px solid #f4c145;border-radius:50%;outline-offset:1px}

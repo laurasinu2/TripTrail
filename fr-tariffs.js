@@ -213,7 +213,7 @@ function frStationCandidates(t,records,tables,stations,vehicleClass,confirmed=[]
 function frHasRoute(t){return !!t&&routeProfile(t)==='driving-car'&&(t.routeCache?.legs||[]).some(l=>l.tollSections?.length&&(!l.countryRanges?.length||l.countryRanges.some(c=>c[2]===70)))}
 const frSelectedClasses=new Map();
 function frVehicleClass(t=state.trip){return Number(document.getElementById('fr-toll-class')?.value||frSelectedClasses.get(t?.id)||frCurrent(t)?.vehicleClass||1)}
-function frQuoteKey(t){return quoteKey(t)+'|'+JSON.stringify(t.stops.map(s=>s.date||''))}
+function frQuoteKey(t){return quoteKey(t)+'|'+JSON.stringify(t.stops.map(s=>[s.id,s.date||'',s.legDeparture||'',s.nextDeparture||'',!!s.arrivalPending]))}
 function frCurrent(t=state.trip){return t&&t.routeCache?.signature===routeSignature(t)?frRouteQuotes.get(frQuoteKey(t))||null:null}
 async function frRefreshEstimate(t,records,vehicleClass){
  const key=frQuoteKey(t),actor=account.user?.id;frSelectedClasses.set(t.id,vehicleClass);
@@ -267,3 +267,4 @@ async function openFrenchTariffCatalog(){
  $('#fr-catalog-status').textContent='Cargando catálogos…';
  await frLoadCatalog();if(state.trip?.id!==tripId||account.user?.id!==actor||!document.getElementById('fr-catalog')||!a.close.isConnected)return;update();if(frCatalog.errors.length)$('#fr-catalog-status').textContent+=' '+frCatalog.errors.join(' · ')+' · Si la descarga falla, importa los tres CSV originales.';
 }
+

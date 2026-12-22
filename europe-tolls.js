@@ -1,9 +1,9 @@
 // Public 2026 planning tariffs. Coordinates identify tunnel corridors, not precise tollbooths.
 const TT_ALPINE=[
- {id:'mont-blanc',name:'Túnel del Mont Blanc',center:[6.914,45.854],km:11.611,countries:[70,97],radius:500,source:'ATMB',url:'https://www.atmb.com/telepeage-tarifs/les-tarifs-au-tunnel-du-mont-blanc-pour-les-vehicules-legers/',from:'2026-01-01',to:'2026-12-31',prices:{70:{1:55.5,2:73.4,5:36.7},97:{1:56.4,2:74.7,5:37.3}}},
- {id:'frejus',name:'Túnel de Fréjus',center:[6.688889,45.140833],km:12.895,countries:[70,97],radius:500,source:'SFTRF / SITAF',url:'https://www.sitaf.it/en/tariffs-and-passes/',from:'2026-01-01',to:'2026-12-31',prices:{70:{1:55.5,2:73.4,5:36.7},97:{1:56.4,2:74.7,5:37.3}}},
- {id:'grand-st-bernard',name:'Túnel del Gran San Bernardo',center:[7.17266,45.8645],km:5.798,countries:[193,97],radius:220,source:'SISEX',url:'https://letunnel.com/en/',from:'2026-02-01',to:'2027-01-31',prices:{97:{1:33.5,5:20},193:{1:32,5:19}},currencies:{193:'CHF'}},
- {id:'munt-la-schera',name:'Túnel de Munt la Schera (Livigno)',center:[10.196761,46.638442],km:3.385,countries:[193],radius:200,source:'Engadiner Kraftwerke',url:'https://www.tunnelticket.ch/en/page/prices',from:'2026-01-01',to:'2026-12-31',seasonal:true,currencies:{193:'CHF'}}
+ {id:'mont-blanc',name:'Túnel del Mont Blanc',center:[6.914,45.854],km:11.611,countries:[70,97],radius:500,source:'ATMB',url:'https://www.atmb.com/telepeage-tarifs/les-tarifs-au-tunnel-du-mont-blanc-pour-les-vehicules-legers/',from:'2026-01-01',to:'2026-12-31',prices:{70:{1:55.5,2:73.4,5:36.7},97:{1:56.4,2:74.7,5:37.3}},returnDays:7,returnPrices:{70:{1:69.2,2:92.3,5:46.1},97:{1:70.4,2:93.8,5:46.9}}},
+ {id:'frejus',name:'Túnel de Fréjus',center:[6.688889,45.140833],km:12.895,countries:[70,97],radius:500,source:'SFTRF / SITAF',url:'https://www.sitaf.it/en/tariffs-and-passes/',from:'2026-01-01',to:'2026-12-31',prices:{70:{1:55.5,2:73.4,5:36.7},97:{1:56.4,2:74.7,5:37.3}},returnDays:7,returnPrices:{70:{1:69.2,2:92.3,5:46.1},97:{1:70.4,2:93.8,5:46.9}}},
+ {id:'grand-st-bernard',name:'Túnel del Gran San Bernardo',center:[7.17266,45.8645],km:5.798,countries:[193,97],radius:220,source:'SISEX',url:'https://letunnel.com/en/',from:'2026-02-01',to:'2027-01-31',prices:{97:{1:33.5,5:20},193:{1:32,5:19}},currencies:{193:'CHF'},returnDays:30,returnPrices:{97:{1:53.5,5:28},193:{1:51,5:26.5}}},
+ {id:'munt-la-schera',name:'Túnel de Munt la Schera (Livigno)',center:[10.196761,46.638442],km:3.385,countries:[193],radius:200,source:'Engadiner Kraftwerke',url:'https://www.tunnelticket.ch/en/page/prices',from:'2026-01-01',to:'2026-12-31',seasonal:true,currencies:{193:'CHF'},returnMonths:3,bookingUrl:'https://www.tunnelticket.ch/en',termsUrl:'https://www.tunnelticket.ch/en/terms-and-conditions'}
 ];
 const TT_IT_RATE=[.07869,.09315],TT_IT_SOURCE='https://www.autostrade.it/en/web/autostrade/servizi-al-cliente/pedaggio/come-si-calcola-il-pedaggio';
 function ttRouteIndex(legs,t){
@@ -35,11 +35,74 @@ function ttTunnelPrice(rule,country,vehicleClass,date){
  }
  const value=rule.prices?.[country]?.[vehicleClass];return {min:value??null,max:value??null,currency,referenceOnly};
 }
+// The crossing date is a local calendar date, not the trip's start date.
+function ttValidTunnelDate(date){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date||''))return false;
+ const d=new Date(date+'T00:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===date;
+}
+function ttTunnelCrossingDate(t,row,hit){
+ let ids;try{ids=JSON.parse(row.leg.legKey)}catch{}
+ const to=t.stops?.find(s=>s.id===row.toId),from=t.stops?.find(s=>s.id===ids?.[0]);
+ const departure=to?.legDeparture||from?.nextDeparture;
+ const seconds=row.leg.durationSec;
+ if(departure&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(departure)&&Number.isFinite(seconds)&&seconds>=0&&row.length>0){
+  const start=Date.parse(departure.slice(0,16)+'Z');
+  if(Number.isFinite(start))return new Date(start+seconds*1000*hit.km/row.length).toISOString().slice(0,10);
+ }
+ return to&&!to.arrivalPending&&ttValidTunnelDate(to.date)?to.date:'';
+}
+function ttTunnelDirection(rule,countries,row,hit){
+ if(rule.countries.length===2){
+  const ordered=countries.filter((c,i)=>i===0||c!==countries[i-1]);
+  return ordered.length===2&&rule.countries.every(c=>ordered.includes(c))?ordered.join('>'):null;
+ }
+ // Both ends of Munt la Schera are in Switzerland; use the local north/south corridor.
+ const g=row.leg.geometry,i=Math.floor(hit.position),a=g[Math.max(0,i-1)],b=g[Math.min(g.length-1,Math.ceil(hit.position)+1)];
+ return a&&b&&Math.abs(b[1]-a[1])>.001?(b[1]>a[1]?'S>N':'N>S'):null;
+}
+function ttTunnelReverse(a,b){return !!a.direction&&!!b.direction&&a.direction.split('>').reverse().join('>')===b.direction}
+function ttTunnelExpiry(rule,date){
+ const d=new Date(date+'T00:00:00Z');
+ if(rule.returnMonths){
+  const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+rule.returnMonths);
+  const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));
+ }else d.setUTCDate(d.getUTCDate()+rule.returnDays);
+ return d.toISOString().slice(0,10);
+}
+function ttRoundTripPrice(p,vehicleClass){
+ const rule=p.rule;
+ if(rule.returnMonths&&vehicleClass===1){
+  const month=Number(p.date.slice(5,7)),saturday=new Date(p.date+'T12:00:00Z').getUTCDay()===6;
+  return month>=5&&month<=11?25:saturday?42:35; // E-ticket, not the cashpoint fare.
+ }
+ return rule.returnPrices?.[p.entryCountry]?.[vehicleClass]??null;
+}
+// Pair only within this route option and in the actual order of its passages.
+// Count the ticket at departure; the return is covered by that very same ticket.
+function ttPairTunnelReturns(passages,vehicleClass){
+ const out=passages.map(p=>({...p}));
+ for(let i=0;i<out.length;i++){
+  const a=out[i],rule=a.rule;
+  if(a.ticket||a.referenceOnly||!ttValidTunnelDate(a.date)||!a.direction||(!rule.returnDays&&!rule.returnMonths))continue;
+  const price=ttRoundTripPrice(a,vehicleClass);if(price==null)continue;
+  const j=out.findIndex((b,k)=>k>i&&b.rule.id===rule.id&&!b.ticket);
+  if(j<0)continue;
+  const b=out[j],expiry=ttTunnelExpiry(rule,a.date);
+  // Seven-day operators explicitly include the seventh calendar day until 23:59.
+  // For other operators, do not assume the exact last-day cutoff when only a date is known.
+  if(!ttTunnelReverse(a,b)||!ttValidTunnelDate(b.date)||b.date<a.date||b.date>expiry||(rule.returnDays!==7&&b.date===expiry))continue;
+  const ticket={price,currency:a.currency,firstDate:a.date,returnDate:b.date,expiry,entryCountry:a.entryCountry,rule,firstDirection:a.direction,firstSingle:a.min,returnSingle:b.min,returnCurrency:b.currency};
+  if(a.currency===b.currency&&a.min!=null&&b.min!=null)ticket.saving=Math.round((a.min+b.min-price)*100)/100;
+  a.ticket=ticket;a.ticketRole='outbound';a.min=price;a.max=price;
+  b.ticket=ticket;b.ticketRole='return';b.min=0;b.max=0;b.currency=a.currency;b.referenceOnly=false;
+ }
+ return out;
+}
 function ttAlpineCharges(t,legs,vehicleClass){
  if(routeProfile(t)!=='driving-car')return [];
  const result=[];
  for(const row of ttRouteIndex(legs,t)){
-  const {leg,at,offset,length,date}=row;if(leg.confirmedTollFree)continue;
+  const {leg,at,offset,length}=row;if(leg.confirmedTollFree)continue;
   for(const rule of TT_ALPINE){
    const hit=ttNearestOnLeg(row,rule.center,rule.radius);if(!hit)continue;
    const near=(leg.countryRanges||[]).filter(r=>at(r[1])>=hit.km-rule.km&&at(r[0])<=hit.km+rule.km).sort((a,b)=>a[0]-b[0]),countries=near.map(r=>r[2]);
@@ -48,12 +111,13 @@ function ttAlpineCharges(t,legs,vehicleClass){
    // Both the geographic match and paid-road metadata must agree. No charge for a nearby free pass.
    if(!paid)continue;
    const entryCountry=countries.find(c=>rule.countries.includes(c));if(entryCountry==null)continue;
+   const direction=ttTunnelDirection(rule,countries,row,hit),date=ttTunnelCrossingDate(t,row,hit);
    const start=offset+Math.max(0,hit.km-rule.km/2),end=offset+Math.min(length,hit.km+rule.km/2);
-   if(result.some(p=>p.rule.id===rule.id&&Math.abs(p.km-(offset+hit.km))<rule.km))continue;
-   result.push({kind:'tunnel',name:rule.name,rule,start,end,km:offset+hit.km,coord:hit.coord,legKey:leg.legKey,toId:row.toId,date,entryCountry,...ttTunnelPrice(rule,entryCountry,vehicleClass,date)});
+   if(result.some(p=>p.rule.id===rule.id&&p.direction===direction&&Math.abs(p.km-(offset+hit.km))<.3))continue;
+   result.push({kind:'tunnel',name:rule.name,rule,start,end,km:offset+hit.km,coord:hit.coord,legKey:leg.legKey,toId:row.toId,date,entryCountry,direction,...ttTunnelPrice(rule,entryCountry,vehicleClass,date)});
   }
  }
- return result.sort((a,b)=>a.km-b.km);
+ return ttPairTunnelReturns(result.sort((a,b)=>a.km-b.km),vehicleClass);
 }
 function ttCountryRanges(t,legs,country){
  const out=[];
@@ -78,17 +142,47 @@ function ttTollAugment(q,t,legs){
  return {...q,candidates,total:valid.length?sum(valid):null,referenceTotal:refs.length?sum(refs):null,budget,tunnels,italy:ttItalianEstimates(t,legs,tunnels,q.vehicleClass)};
 }
 function ttRangeText(min,max,currency='EUR'){return min==null||max==null?'Pendiente':Math.abs(min-max)<.005?priceText(min,currency):priceText(min,currency)+' – '+priceText(max,currency)}
-function ttTunnelPopup(p){
+function ttTunnelDirectionText(p){
+ const names={70:'Francia',97:'Italia',193:'Suiza',N:'Norte',S:'Sur'};
+ return p.direction?.split('>').map(c=>names[c]||c).join(' → ')||'Sentido sin confirmar';
+}
+function ttTicketValidity(ticket){
+ const r=ticket.rule;
+ return r.returnDays===7?'Válido hasta el '+ticket.expiry+' a las 23:59':r.returnMonths?'Vigencia: 3 meses desde la ida':'Vigencia: 30 días desde la ida';
+}
+function ttTunnelPopup(passages){
+ const list=Array.isArray(passages)?passages:[passages],p=list[0];
  const root=document.createElement('div');root.className='toll-popup toll-map-popup fr-segment-popup';
  const add=(tag,txt,cls)=>{const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;root.append(e);return e};
- add('strong',p.name);add('p',ttRangeText(p.min,p.max,p.currency),'fr-route-price');
- add('div','Un paso · tarifa según sentido y clase.');add('small','Punto aproximado sobre el túnel detectado, no posición exacta de cabina. '+(p.referenceOnly?'Referencia 2026, comprobar vigencia. ':'' )+'No se aplica descuento de ida y vuelta.','muted');
- const link=add('a','Tarifas oficiales');link.href=p.rule.url;link.target='_blank';link.rel='noopener noreferrer';return root;
+ const link=(text,url)=>{const e=add('a',text);e.href=url;e.target='_blank';e.rel='noopener noreferrer';return e};
+ add('strong',p.name);
+ for(const pass of list){
+  add('small',(pass.date||'Fecha pendiente')+' · '+ttTunnelDirectionText(pass),'muted');
+  add('p',ttRangeText(pass.min,pass.max,pass.currency),'fr-route-price');
+  if(pass.ticketRole==='outbound'){
+   const ticket=pass.ticket;
+   add('div','⚠ Compra el billete de ida y vuelta '+(pass.rule.bookingUrl?'online antes de la ida':'en el peaje de ida')+'.','tt-tunnel-ticket-alert');
+   add('div','Regreso previsto: '+ticket.returnDate+'. '+ttTicketValidity(ticket)+'.');
+   if(ticket.saving>0)add('small','Ahorro frente a dos pasos individuales: '+priceText(ticket.saving,ticket.currency));
+   if(pass.rule.bookingUrl)link('Comprar billete oficial',pass.rule.bookingUrl);
+  }else if(pass.ticketRole==='return'){
+   add('div','✓ Regreso cubierto: utiliza el billete de ida y vuelta comprado el '+pass.ticket.firstDate+'. No compres otro.','tt-tunnel-ticket-alert');
+   add('small',ttTicketValidity(pass.ticket)+'.');
+  }else add('div','Paso individual · tarifa según sentido y clase.');
+ }
+ add('small','Punto aproximado del túnel, no de la cabina. '+(list.some(x=>x.referenceOnly)?'Tarifa de referencia; comprueba vigencia.':''),'muted');
+ link('Tarifas oficiales',p.rule.url);if(p.rule.termsUrl)link(' · Condiciones del billete',p.rule.termsUrl);return root;
 }
 function ttDrawTunnelPoints(map,q,t,day){
+ const groups=new Map();
  for(const p of q?.tunnels||[]){
   if(day&&day!=='all'&&(day==='none'?!!p.date:p.date!==day))continue;
-  const marker=L.marker([p.coord[1],p.coord[0]],{icon:L.divIcon({className:'toll-map-marker',html:tollIconSVG('special',29),iconSize:[29,29],iconAnchor:[14.5,14.5]}),title:p.name,zIndexOffset:1800,bubblingMouseEvents:false}).addTo(map).bindPopup(()=>ttTunnelPopup(p));
+  if(!groups.has(p.rule.id))groups.set(p.rule.id,[]);
+  groups.get(p.rule.id).push(p);
+ }
+ for(const list of groups.values()){
+  const p=list[0],ticket=list.some(x=>x.ticket);
+  const marker=L.marker([p.coord[1],p.coord[0]],{icon:L.divIcon({className:'toll-map-marker'+(ticket?' tt-tunnel-ticket-marker':''),html:tollIconSVG('special',29),iconSize:[29,29],iconAnchor:[14.5,14.5]}),title:p.name+(ticket?' · Billete de ida y vuelta':''),zIndexOffset:1800,bubblingMouseEvents:false}).addTo(map).bindPopup(()=>ttTunnelPopup(list));
   frOfficialState.segments.push({segment:p,layers:[marker]});
  }
 }
@@ -110,7 +204,7 @@ function ttTollBreakdown(t,q){
   for(const m of q.candidates||[])if(!m.ambiguous)add(m.fromName+' → '+m.toName,m.price,m.price,'EUR',m.source.id+' · tarifa de pareja'+(m.referenceOnly?' · referencia 2026':' · estimación según ruta'));
   for(const e of q.budget?.estimates||[])add('Francia · '+e.km.toFixed(1)+' km de pago',e.min,e.max,'EUR','Estimación por distancia sin tarifa de pareja');
   for(const e of q.italy||[])add('Italia · '+e.km.toFixed(1)+' km de autopista',e.min,e.max,'EUR',e.source+'; otras concesiones pueden variar',e.url);
-  for(const p of q.tunnels||[])add(p.name,p.min,p.max,p.currency,'Paso individual · '+p.rule.source+(p.referenceOnly?' · referencia 2026':''),p.rule.url);
+  for(const p of q.tunnels||[])add(p.name,p.min,p.max,p.currency,(p.ticketRole==='outbound'?'Ida y vuelta · '+p.ticket.firstDate+' → '+p.ticket.returnDate+' · '+ttTicketValidity(p.ticket)+(p.rule.bookingUrl?' · precio online':''):p.ticketRole==='return'?'Regreso incluido en el billete del '+p.ticket.firstDate:'Paso individual')+' · '+p.rule.source+(p.referenceOnly?' · tarifa de referencia':''),p.rule.url);
   for(const m of q.candidates||[])if(m.ambiguous)add(m.fromName+' → '+m.toName,null,null,'EUR','Pareja ambigua; no se suma, cubierta solo por estimación si hay distancia');
  }else if(cache.hasTolls)add('Autopistas y túneles',null,null,'EUR','Cargando catálogo y estimaciones');
  for(const p of vignettePlan(t,legs))add('Viñeta de '+p.rule.name,p.price,p.price,p.currency||'EUR',p.owned?'Ya adquirida':'Pago por periodo de validez',p.rule.url);
@@ -160,3 +254,4 @@ async function ttOpenTollBreakdown(){
  const b=ttTollBreakdown(state.trip,frCurrentOfficial(state.trip));
  el.innerHTML='<div class="tt-toll-total"><strong>'+esc(ttTollTotalText(b))+'</strong><p class="small muted">Por coche · importes en sus monedas originales. '+(b.pending?'* Cobertura parcial; quedan cargos pendientes. ':'')+'No es una cotización. Las tarifas de 2026 pueden cambiar.</p></div>'+(b.reason?'<p>'+esc(b.reason)+'</p>':'')+b.rows.map(r=>'<div class="tt-toll-row"><div><strong>'+esc(r.name)+'</strong><div class="small muted">'+esc(r.note)+'</div>'+(r.url?'<a class="small" href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">Fuente oficial</a>':'')+'</div><strong>'+esc(ttRangeText(r.min,r.max,r.currency))+'</strong></div>').join('');
 }
+

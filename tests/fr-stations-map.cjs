@@ -96,7 +96,7 @@ assert.equal(both.length,2);assert.equal(h.frSegmentPieces([leg,nextLeg],twoDays
 assert.equal(h.frIsFrenchTollPoint({position:1,legKey:leg.legKey,coord:[2.065,46],record:{toll_type:'tunnel'}},[leg]),false);
 console.log('PASS: selectable toll geometry, fractional boundaries, day filtering, station prices separated, special infrastructure preserved');
 
-const eu=new Function('const routeProfile=()=> "driving-car";const routeSignature=()=> "test";const vignettePlan=()=>[];const vignetteRoadSections=l=>l.tollSections||[];const priceText=(v,c)=>v+" "+c;'+helper+tjs+mjs+fs.readFileSync('europe-tolls.js','utf8')+';return {TT_ALPINE,ttTunnelPrice,ttAlpineCharges,ttItalianEstimates,ttTollAugment,ttTollBreakdown}')();
+const eu=new Function('document','const routeProfile=()=> "driving-car";const routeSignature=()=> "test";const vignettePlan=()=>[];const vignetteRoadSections=l=>l.tollSections||[];const priceText=(v,c)=>v+" "+c;'+helper+tjs+mjs+fs.readFileSync('europe-tolls.js','utf8')+';return {TT_ALPINE,ttTunnelPrice,ttAlpineCharges,ttItalianEstimates,ttTollAugment,ttTollBreakdown,ttPairTunnelReturns,ttTunnelPopup}')(fakeDocument());
 const mb={geometry:[[6.86,45.88],[6.914,45.854],[6.99,45.82]],countryRanges:[[0,1,70],[1,2,97]],tollSections:[{start:0,end:2}],legKey:'["a","b"]'};
 const mt={...t,routeCache:{signature:'test',legs:[mb],hasTolls:true}};
 const ts=eu.ttAlpineCharges(mt,[mb],1);
@@ -114,3 +114,24 @@ assert.ok(eu.ttItalianEstimates(mt,[mb],ts,1).reduce((n,r)=>n+r.km,0)<eu.ttItali
 assert.equal(eu.ttTollBreakdown({...mt,routeCache:null},null).pending,true);
 assert.ok(fs.readFileSync('tools/package-pages.mjs','utf8').includes("'europe-tolls.js'"));
 console.log('PASS: Alpine tunnel directions, free-pass rejection, seasonal rates, budget exclusion and summary');
+
+
+const back={...mb,geometry:[...mb.geometry].reverse(),countryRanges:[[0,1,97],[1,2,70]],legKey:'["b","c"]'};
+const returnTrip={stops:[{id:'a',date:'2026-12-18'},{id:'b',date:'2026-12-18'},{id:'c',date:'2026-12-25'}],routeCache:{signature:'test',legs:[mb,back],hasTolls:true}};
+const paired=eu.ttAlpineCharges(returnTrip,[mb,back],1);
+assert.deepEqual(paired.map(p=>p.min),[69.2,0]);
+assert.equal(paired[0].ticket.expiry,'2026-12-25');
+assert.ok(content(eu.ttTunnelPopup(paired)).includes('Compra el billete de ida y vuelta'));
+assert.ok(content(eu.ttTunnelPopup(paired)).includes('No compres otro'));
+assert.equal(eu.ttTollBreakdown(returnTrip,{tunnels:paired}).rows.filter(r=>r.name==='Túnel del Mont Blanc').reduce((n,r)=>n+r.min,0),69.2);
+const expired={...returnTrip,stops:[...returnTrip.stops.slice(0,2),{id:'c',date:'2026-12-26'}]};
+assert.deepEqual(eu.ttAlpineCharges(expired,[mb,back],1).map(p=>p.min),[55.5,56.4]);
+const noDate={...returnTrip,stops:[...returnTrip.stops.slice(0,2),{id:'c',date:''}]};
+assert.ok(!eu.ttAlpineCharges(noDate,[mb,back],1).some(p=>p.ticket));
+const first={...paired[0],ticket:null,ticketRole:null,min:55.5,max:55.5},second={...paired[1],ticket:null,ticketRole:null,min:56.4,max:56.4,currency:'EUR'};
+assert.ok(!eu.ttPairTunnelReturns([first,{...first,date:'2026-12-20'}],1).some(p=>p.ticket));
+assert.deepEqual(eu.ttPairTunnelReturns([{...second,date:'2026-12-18'},{...first,date:'2026-12-25'}],1).map(p=>p.min),[70.4,0]);
+const gsb=eu.TT_ALPINE.find(r=>r.id==='grand-st-bernard');
+const swiss=eu.ttPairTunnelReturns([{...first,rule:gsb,direction:'193>97',entryCountry:193,currency:'CHF',min:32,max:32},{...second,rule:gsb,direction:'97>193',entryCountry:97,currency:'EUR',min:33.5,max:33.5}],1);
+assert.deepEqual(swiss.map(p=>[p.min,p.currency]),[[51,'CHF'],[0,'CHF']]);
+console.log('PASS: tunnel return ticket, seventh-day boundary, direction, missing date, currency-safe return, map purchase alert');
